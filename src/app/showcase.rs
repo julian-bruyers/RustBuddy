@@ -83,3 +83,54 @@ fn night_preview() -> Result<()> {
     Language::English.activate();
     Ok(())
 }
+
+#[test]
+#[ignore = "render both raid views without launching native services"]
+fn raid_preview() -> Result<()> {
+    let mut app = App::new(Config::default(), String::new(), true);
+    app.page = ui::RAID_PAGE;
+
+    let mut renderer = Renderer::new(Font::with_name("Segoe UI"), Pixels(16.0));
+    let theme = ui::theme();
+    let style = renderer::Style {
+        text_color: theme.palette().text,
+    };
+    let id = window::Id::unique();
+    for (lang, code) in [
+        (crate::i18n::Language::English, "en"),
+        (crate::i18n::Language::German, "de"),
+        (crate::i18n::Language::Arabic, "ar"),
+    ] {
+        lang.activate();
+        for (case, advanced, size) in [
+            ("empty", false, (840, 570)),
+            ("search", false, (840, 570)),
+            ("simple", false, (840, 620)),
+            ("advanced", true, (1024, 1060)),
+            ("inventory", false, (1024, 840)),
+            ("compare", true, (1024, 1130)),
+            ("full", true, (1920, 1008)),
+        ] {
+            app.raid.preview(case);
+            drop(app.handle(Msg::Raid(ui::raid::Action::Mode(advanced)))?);
+            let mut view =
+                UserInterface::build(app.view(id), size.into(), Default::default(), &mut renderer);
+            let cursor = mouse::Cursor::Unavailable;
+            view.update(
+                &[iced::Event::Window(window::Event::RedrawRequested(
+                    iced::time::Instant::now(),
+                ))],
+                cursor,
+                &mut renderer,
+                &mut clipboard::Null,
+                &mut Vec::new(),
+            );
+            view.draw(&mut renderer, &theme, &style, cursor);
+            let rgba = renderer.screenshot(size.into(), 1.0, theme.palette().background);
+            Pixmap::from_vec(rgba, IntSize::from_wh(size.0, size.1).unwrap())
+                .unwrap()
+                .save_png(format!("target/raid-{code}-{case}.png"))?;
+        }
+    }
+    Ok(())
+}

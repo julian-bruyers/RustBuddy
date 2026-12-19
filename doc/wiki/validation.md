@@ -19,6 +19,16 @@ Record the build, Rust version, GPU driver, output, scaling, observed result and
 - [ ] Check the update flow with an offline connection, an equal version, a draft, a prerelease, a skipped release and a newer stable release. Confirm there is no foreground interruption.
 - [ ] Enable startup in an older MSI installation. With Rust running, check for a newer public release. Confirm that RustBuddy upgrades and restarts only after Rust exits. Check that presets, startup and the desktop shortcut are preserved.
 
+## Raid planner
+
+Run `task check` for offline regression tests. Run `cargo test --locked --bin rustbuddy raid_preview -- --ignored` for offscreen German and Arabic screenshots under `target/`. With Rust installed, `cargo test --locked --bin rustbuddy check_game_icons -- --ignored` checks the Steam path and every item thumbnail. Run `task build`, `task bundle` and `./scripts/test-package.ps1` for the portable build, smoke test and package checksums. Reserve the MSI installation cycle for an isolated CI runner.
+
+- [ ] At 840 × 570 and larger, switch all five tabs. Add a door by search, press Enter, edit numbers with Tab, remove it and reset. Verify all seven languages and Arabic reading order.
+- [ ] Try seven rockets alone. Compare one stone wall with two garage doors. Add a wall and a garage door together and verify zero further crafts. Remove five rockets and compare both recipes against [the reference cases](raid.md).
+- [ ] Split a pair of garage doors into 600 and 120 HP. Check four rockets in total. Try an empty quantity and invalid HP. Older results must disappear. Switch to Simple and back, then change the material filter. Counts must stay unchanged.
+- [ ] Test all nine explosives, a single tag, both propane modes, an unsupported fire target and a large search. Compare unknown and zero stock. Restart with an old profile and verify the recipe default, then change it and restart again.
+- [ ] Try the portable EXE and installed MSI offline with and without Rust. Test a missing PNG, a damaged PNG, manual choice of the Rust directory and a non-default Steam library. Existing HUD, shortcuts, gamma and tray tests still apply.
+
 ## HUD reference images
 
 Use `cargo test --locked --release --bin rustbuddy classifier_cost -- --ignored --nocapture` to time the three pattern checks in memory. This excludes Windows screen reads, GPU synchronization and game frame time. Test those separately during play.

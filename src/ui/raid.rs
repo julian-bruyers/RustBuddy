@@ -77,6 +77,48 @@ impl State {
             ..Self::default()
         }
     }
+    #[cfg(test)]
+    pub(crate) fn preview(&mut self, case: &str) {
+        let icons = if self.icons.handles.is_empty() {
+            Arc::new(icons::load(None, |_| {}))
+        } else {
+            self.icons.clone()
+        };
+        *self = Self {
+            icons,
+            ..Self::new(false)
+        };
+        if case == "search" {
+            self.picker = Some(false);
+            self.query = "wall".into();
+            return;
+        }
+        if case == "empty" {
+            return;
+        }
+        self.advanced = matches!(case, "compare" | "full");
+        if case == "full" {
+            self.add_row(Goal::full(23));
+            self.add_row(Goal::full(1));
+            self.request.allowed = ALL;
+        } else if case == "inventory" {
+            self.fields[SULFUR] = "5600".into();
+            self.request.stock[SULFUR] = Some(5600);
+            self.check = Some(0);
+        } else if case == "compare" {
+            self.add_row(Goal::full(1));
+            self.request.allowed = 3;
+            self.filter = 3 << SULFUR;
+        } else {
+            self.add_row(Goal::full(23));
+            self.add_row(Goal::full(1));
+            self.inventory.push(ROCKET);
+            self.fields[ROCKET] = "2".into();
+            self.request.stock[ROCKET] = Some(2);
+            self.request.allowed = 1;
+        }
+        self.report = Some(Arc::new(self.request.solve(&self.cancel)));
+    }
     pub fn mixing(&self) -> bool {
         self.request.mixing
     }
