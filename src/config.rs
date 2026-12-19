@@ -111,7 +111,7 @@ fn default_keys(gamma: u16, crosshair: u16) -> [Key; 6] {
     };
     keys
 }
-pub fn actions() -> [&'static str; 6] {
+pub fn actions() -> [&'static str; 8] {
     [
         t().toggle_gamma,
         t().toggle_cross,
@@ -119,6 +119,8 @@ pub fn actions() -> [&'static str; 6] {
         t().next,
         t().previous,
         t().open_settings,
+        t().next_gamma,
+        t().prev_gamma,
     ]
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -131,6 +133,7 @@ pub struct Config {
     pub enabled: bool,
     pub auto_hide: bool,
     pub gamma: u16,
+    pub night: crate::night::Night,
     pub notifications: bool,
     #[serde(default)]
     pub hotkey_version: u8,
@@ -146,6 +149,7 @@ impl Default for Config {
             enabled: true,
             auto_hide: true,
             gamma: 140,
+            night: Default::default(),
             notifications: true,
             hotkey_version: HOTKEY_VERSION,
             keys: default_keys(VK_F10, VK_F9),
@@ -154,10 +158,14 @@ impl Default for Config {
 }
 impl Config {
     pub fn bindings(&self) -> impl Iterator<Item = &Key> {
-        self.keys.iter()
+        self.keys.iter().chain(&self.night.shortcuts)
     }
     pub fn bind(&mut self, index: usize, key: Key) {
-        self.keys[index] = key
+        if index < self.keys.len() {
+            self.keys[index] = key
+        } else {
+            self.night.shortcuts[index - self.keys.len()] = key
+        }
     }
     pub fn path() -> PathBuf {
         root().join("config.toml")
@@ -192,6 +200,7 @@ impl Config {
             t().invalid_config
         );
         self.current.valid()?;
+        self.night.validate(self.gamma)?;
         for (i, p) in self.presets.iter().enumerate() {
             self.check_name(&p.name, Some(i))?;
             p.sight.valid()?;
