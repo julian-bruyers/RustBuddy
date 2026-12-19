@@ -1,5 +1,6 @@
 use super::{Pixels, Request, Viewport};
 use std::ptr::{NonNull, null_mut};
+use std::time::{Duration, Instant};
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},
     Graphics::Gdi::*,
@@ -131,9 +132,6 @@ struct Regions {
 }
 impl Regions {
     fn new(view: Viewport) -> Option<Self> {
-        if !(480..=4320).contains(&view.height) || view.width < view.height {
-            return None;
-        }
         let scale = view.height as f32 / 1080.;
         let even = |n: f32| ((n * scale / 2.).ceil() as i32) * 2;
         Some(Self {
@@ -151,6 +149,7 @@ impl Regions {
 pub(super) struct Sampler {
     buffers: Option<Regions>,
     dimensions: (i32, i32),
+    retry: Option<Instant>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Probe {
@@ -159,16 +158,33 @@ pub(super) enum Probe {
     Dot,
 }
 impl Sampler {
+    fn prepare(
+        &mut self,
+        view: Viewport,
+        now: Instant,
+        allocate: impl FnOnce(Viewport) -> Option<Regions>,
+    ) {
+        let dims = (view.width, view.height);
+        if self.dimensions == dims && self.retry.is_none_or(|deadline| now < deadline) {
+            return;
+        }
+        self.dimensions = dims;
+        self.buffers = None;
+        self.retry = None;
+        if (480..=4320).contains(&view.height) && view.width >= view.height {
+            self.buffers = allocate(view);
+            if self.buffers.is_none() {
+                self.retry = Some(now + Duration::from_secs(1));
+            }
+        }
+    }
+
     pub(super) fn check(&mut self, job: &Request, probe: Probe) -> bool {
         let v = job.view;
         if !v.current() {
             return false;
         }
-        let dims = (v.width, v.height);
-        if self.dimensions != dims {
-            self.buffers = Regions::new(v);
-            self.dimensions = dims;
-        }
+        self.prepare(v, job.sent, Regions::new);
         let Some(buf) = self.buffers.as_mut() else {
             return false;
         };
@@ -190,4 +206,29 @@ impl Sampler {
         };
         allowed && v.current()
     }
+}
+
+#[test]
+fn retry_transient_allocation_failures_only() {
+    let mut sampler = Sampler::default();
+    let mut view = Viewport {
+        hwnd: 0,
+        x: 0,
+        y: 0,
+        width: 1920,
+        height: 1080,
+    };
+    let now = Instant::now();
+    sampler.prepare(view, now, |_| None);
+    sampler.prepare(view, now + Duration::from_millis(900), |_| panic!());
+    let mut retried = false;
+    sampler.prepare(view, now + Duration::from_secs(1), |_| {
+        retried = true;
+        None
+    });
+    assert!(retried);
+    view.height = 200;
+    sampler.prepare(view, now + Duration::from_secs(1), |_| panic!());
+    sampler.prepare(view, now + Duration::from_secs(5), |_| panic!());
+    assert!(sampler.retry.is_none());
 }
