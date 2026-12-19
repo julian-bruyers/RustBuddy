@@ -170,4 +170,48 @@ fn hp_boundaries_and_launch_mode() {
     assert_eq!(compute(&r).plans[0].bill.need[PROPANE], 4);
     let report = compute(&plan(&[23], ALL));
     assert_ne!(report.unsupported & (1 << FIRE), 0);
+    assert!(report.limited);
+}
+#[test]
+fn compare_pure_and_mixed() {
+    let mut r = plan(&[1], 3);
+    let result = compute(&r);
+    assert_eq!(result.plans.len(), 3);
+    assert_eq!(result.plans[0].weapon, None);
+    assert_eq!(result.plans[0].bill.need[SULFUR], 3600);
+    r.stock[ROCKET] = Some(2);
+    let result = compute(&r);
+    assert_eq!(result.plans[0].weapon, Some(ROCKET));
+    assert_eq!(result.plans[0].bill.need[SULFUR], 1400);
+    assert_eq!(result.plans[1].bill.need[SULFUR], 2200);
+    r.stock[TECH] = Some(0);
+    assert_eq!(compute(&r).plans[1].bill.status, Status::Short);
+}
+#[test]
+fn shared_stock_matches_brute_force() {
+    for rockets in 0..=6 {
+        for c4 in 0..=4 {
+            let mut r = plan(&[1, 1], 3);
+            r.stock[C4] = Some(c4);
+            r.stock[ROCKET] = Some(rockets);
+            let mut expected = u64::MAX;
+            for a in 0..=3u64 {
+                for b in 0..=2u64 {
+                    for c in 0..=3u64 {
+                        for d in 0..=2u64 {
+                            if 220 * a + 440 * b >= 600 && 220 * c + 440 * d >= 600 {
+                                expected = expected.min(
+                                    (a + c).saturating_sub(rockets) * 1400
+                                        + (b + d).saturating_sub(c4) * 2200,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            let result = compute(&r);
+            assert!(!result.limited);
+            assert_eq!(result.plans[0].bill.need[SULFUR], expected);
+        }
+    }
 }

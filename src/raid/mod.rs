@@ -1,5 +1,6 @@
 pub mod catalog;
 pub mod crafting;
+mod optimizer;
 #[cfg(test)]
 mod tests;
 use catalog::*;
@@ -87,6 +88,13 @@ impl Request {
                 estimated: estimates || i == FIRE,
                 allocation,
             });
+        }
+        if self.allowed.count_ones() > 1 {
+            let (mix, limited) = optimizer::mixed(self, &rows, cancel);
+            report.limited = limited;
+            if let Some(plan) = mix {
+                report.plans.push(plan);
+            }
         }
         report.plans.sort_by_key(|v| {
             let (status, sulfur, coal, items) = v.bill.score();
