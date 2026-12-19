@@ -76,35 +76,65 @@ impl Renderer {
 
         self.layers.flush();
 
-        for &damage_bounds in damage {
-            let damage_bounds = damage_bounds * scale_factor;
+        // A scrolled list can produce dozens of overlapping damage regions.
+        // Visit the layers once for dense updates. Retain sparse damage for
+        // small independent changes such as moving the pointer across buttons.
+        let merged;
+        let damage = if damage.len() > 1 {
+            let mut bounds = damage[0];
+            let mut area = 0.0;
+            for rect in damage {
+                bounds = bounds.union(rect);
+                area += rect.area();
+            }
+            if damage.len() >= 5 || bounds.area() <= 2.0 * area {
+                merged = [bounds];
+                &merged[..]
+            } else {
+                damage
+            }
+        } else {
+            damage
+        };
 
-            let path = tiny_skia::PathBuilder::from_rect(
-                tiny_skia::Rect::from_xywh(
-                    damage_bounds.x,
-                    damage_bounds.y,
-                    damage_bounds.width,
-                    damage_bounds.height,
-                )
-                .expect("Create damage rectangle"),
-            );
-
-            pixels.fill_path(
-                &path,
-                &tiny_skia::Paint {
-                    shader: tiny_skia::Shader::SolidColor(engine::into_color(
-                        background_color,
-                    )),
-                    anti_alias: false,
-                    blend_mode: tiny_skia::BlendMode::Source,
-                    ..Default::default()
-                },
-                tiny_skia::FillRule::default(),
-                tiny_skia::Transform::identity(),
-                None,
-            );
+        // Include antialiased edge pixels when a layer disappears between
+        // tabs. Clear the same physical rectangle we will paint.
+        let width = pixels.width() as usize;
+        let height = pixels.height() as usize;
+        let clear = engine::into_color(background_color)
+            .premultiply()
+            .to_color_u8();
+        for &region in damage {
+            let region = region * scale_factor;
+            let x = (region.x.floor() - 1.0) as usize;
+            let y = (region.y.floor() - 1.0) as usize;
+            let right =
+                (((region.x + region.width).ceil() + 1.0) as usize).min(width);
+            let bottom = (((region.y + region.height).ceil() + 1.0) as usize)
+                .min(height);
+            if x >= right || y >= bottom {
+                continue;
+            }
+            let damage_bounds = Rectangle {
+                x: x as f32,
+                y: y as f32,
+                width: (right - x) as f32,
+                height: (bottom - y) as f32,
+            };
+            for row in pixels.pixels_mut()[y * width..bottom * width]
+                .chunks_exact_mut(width)
+            {
+                row[x..right].fill(clear);
+            }
 
             for layer in self.layers.iter() {
+                if layer.quads.is_empty()
+                    && layer.images.is_empty()
+                    && layer.primitives.is_empty()
+                    && layer.text.is_empty()
+                {
+                    continue;
+                }
                 let Some(layer_bounds) =
                     damage_bounds.intersection(&(layer.bounds * scale_factor))
                 else {
