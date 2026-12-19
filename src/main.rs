@@ -7,6 +7,7 @@ mod i18n;
 mod installation;
 mod night;
 mod platform;
+mod runtime;
 mod ui;
 
 fn main() {}
