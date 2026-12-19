@@ -71,3 +71,22 @@ pub fn t() -> &'static Messages {
 pub fn rtl() -> bool {
     Language::current() == Language::Arabic
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn supported_languages_roundtrip() {
+        for (i, lang) in Language::ALL.into_iter().enumerate() {
+            assert_eq!(i, lang as usize);
+            let config = crate::config::Config {
+                language: lang,
+                ..Default::default()
+            };
+            let decoded: crate::config::Config =
+                toml::from_str(&toml::to_string(&config).unwrap()).unwrap();
+            assert_eq!(decoded.language, lang);
+            assert!(!lang.catalog().general.is_empty());
+        }
+    }
+}
