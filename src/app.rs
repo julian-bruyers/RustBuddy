@@ -1,0 +1,451 @@
+use crate::i18n::t;
+use crate::{
+    art,
+    config::{self, Config, Key},
+    platform,
+    runtime::{self, Command, Event, Status},
+};
+use anyhow::{Result, ensure};
+use iced::{Subscription, Task, widget::image, window};
+use std::{
+    cell::OnceCell,
+    fs,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+#[test]
+fn language_changes_apply_live_and_keep_custom_presets() -> Result<()> {
+    use crate::i18n::{Language, rtl};
+    let mut profile = Config::default();
+    profile.save_as("蓝色 · أزرق")?;
+    let mut app = App::new(profile, String::new(), true);
+    for (lang, label) in Language::ALL.into_iter().zip([
+        "Crosshair",
+        "Fadenkreuz",
+        "准星",
+        "निशाना",
+        "Mira",
+        "Réticule",
+        "علامة التصويب",
+    ]) {
+        drop(app.handle(Msg::Language(lang))?);
+        assert_eq!(t().crosshair, label);
+        assert_eq!(rtl(), lang == Language::Arabic);
+        assert_eq!(app.c.language, lang);
+        assert_eq!(app.c.presets[0].name, "蓝色 · أزرق");
+    }
+    Language::English.activate();
+    Ok(())
+}
+
+#[derive(Debug, Clone)]
+pub enum Msg {
+    Native(Event),
+    Closed(window::Id),
+    Noop,
+    Page(usize),
+    Language(crate::i18n::Language),
+    Zoom(u8),
+    Enabled(bool),
+    Notes(bool),
+    Startup(bool),
+    Select(String),
+    Reset,
+    Toggle,
+    Capture(usize),
+    Unbind(usize),
+    Dismiss,
+    Quit,
+    Flush,
+    SaveFailed(String),
+}
+pub struct App {
+    pub c: Config,
+    pub status: Status,
+    pub page: usize,
+    pub message: String,
+    pub capture: Option<usize>,
+    pub startup: bool,
+    pub gamma: String,
+    pub zoom: u8,
+    pub preview: image::Handle,
+    pub backdrop: OnceCell<image::Handle>,
+    pub shape: art::Shape,
+    pub icons: Vec<image::Handle>,
+    pub logo: image::Handle,
+    window: Option<window::Id>,
+    send: Option<runtime::Commands>,
+    revision: u64,
+    saved: Arc<Mutex<u64>>,
+    flush_at: Option<Instant>,
+    pub demo: bool,
+}
+pub fn background() -> Result<image::Handle> {
+    Ok(art::handle(&art::bitmap(
+        include_str!("../resources/preview.svg"),
+        800,
+        440,
+        0,
+    )?))
+}
+impl App {
+    pub fn boot() -> (Self, Task<Msg>) {
+        let demo = std::env::args().any(|a| a == "--preview");
+        let path = Config::path();
+        let first = !path.exists();
+        let mut message = String::new();
+        let mut c = if first || demo {
+            Config::default()
+        } else {
+            Config::load(&path).unwrap_or_else(|e| {
+                let backup = path.with_file_name(format!("config-invalid-{}.toml", config::now()));
+                message = format!("{} · {e}", t().invalid_config);
+                if let Err(e) = fs::copy(&path, backup) {
+                    platform::alert(&e.to_string());
+                    std::process::exit(1);
+                }
+                Config::default()
+            })
+        };
+        if demo && let Ok(code) = std::env::var("RUSTBUDDY_PREVIEW_LANGUAGE") {
+            c.language = serde_json::from_value(code.into()).unwrap_or_default();
+        }
+        c.language.activate();
+        if !demo
+            && (first || !message.is_empty())
+            && let Err(e) = c.write(&path)
+        {
+            message = e.to_string();
+        }
+        let mut app = Self::new(c, message, demo);
+        let show = if first
+            || demo
+            || !app.message.is_empty()
+            || std::env::args().any(|a| a == "--settings")
+        {
+            app.open()
+        } else {
+            Task::none()
+        };
+        (app, show)
+    }
+    fn new(c: Config, message: String, demo: bool) -> Self {
+        let shape = art::Shape::parse(&c.current).expect("validated sight");
+        let paths: [&str; crate::ui::PAGE_COUNT] = [
+            "M12 2v5m0 10v5M2 12h5m10 0h5 M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M12 11v2",
+            "M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0",
+            "M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2M6 9h.2M10 9h.2M14 9h.2M18 9h.2M6 12h.2M10 12h.2M14 12h.2M18 12h.2M8 15h8",
+            "M3 6h4m4 0h10M3 12h11m4 0h3M3 18h5m4 0h9M11 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M12 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
+        ];
+        let icons=paths.iter().map(|p|art::handle(&art::bitmap(&format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='{p}' stroke='#e2e4df' stroke-width='2' stroke-linecap='round' fill='none'/></svg>"),40,40,0).unwrap())).collect();
+        let mut app = Self {
+            preview: shape
+                .preview(&c.current)
+                .expect("validated sight dimensions"),
+            c,
+            status: Status::default(),
+            page: 0,
+            message,
+            capture: None,
+            startup: !demo && platform::autostart(),
+            gamma: String::new(),
+            zoom: 1,
+            backdrop: OnceCell::new(),
+            shape,
+            icons,
+            logo: image::Handle::from_rgba(
+                32,
+                32,
+                include_bytes!("../resources/icons/window.rgba").to_vec(),
+            ),
+            window: None,
+            send: None,
+            revision: 0,
+            saved: Arc::default(),
+            flush_at: None,
+            demo,
+        };
+        app.fields();
+        app
+    }
+    fn fields(&mut self) {
+        self.gamma = self.c.gamma.to_string();
+    }
+    fn open(&mut self) -> Task<Msg> {
+        if let Some(id) = self.window {
+            return Task::batch([window::minimize(id, false), window::gain_focus(id)]);
+        }
+        let (id, task) = window::open(window::Settings {
+            size: iced::Size::new(1024., 710.),
+            min_size: Some(iced::Size::new(840., 570.)),
+            position: window::Position::Centered,
+            icon: window::icon::from_rgba(
+                include_bytes!("../resources/icons/window.rgba").to_vec(),
+                32,
+                32,
+            )
+            .ok(),
+            ..Default::default()
+        });
+        self.window = Some(id);
+        task.map(|_| Msg::Noop)
+    }
+    fn tell(&self, cmd: Command) {
+        if let Some(tx) = &self.send {
+            tx.send(cmd);
+        }
+    }
+    pub fn subscription(&self) -> Subscription<Msg> {
+        let closed = window::close_events().map(Msg::Closed);
+        if self.demo {
+            return closed;
+        }
+        Subscription::batch([
+            closed,
+            Subscription::run(runtime::events).map(Msg::Native),
+        ])
+    }
+    // Closing or upgrading must never let a slower, older save overwrite the latest profile.
+    fn save_revision(saved: &Mutex<u64>, revision: u64, config: &Config) -> Result<()> {
+        let mut last = saved.lock().unwrap_or_else(|e| e.into_inner());
+        if *last < revision {
+            config.write(&Config::path())?;
+            *last = revision;
+        }
+        Ok(())
+    }
+    fn persist(&mut self) -> bool {
+        self.flush_at = None;
+        if !self.demo
+            && let Err(e) = Self::save_revision(&self.saved, self.revision, &self.c)
+        {
+            config::log(&e.to_string());
+            self.message = e.to_string();
+            return false;
+        }
+        true
+    }
+    fn flush_after(delay: Duration) -> Task<Msg> {
+        Task::perform(async move { tokio::time::sleep(delay).await }, |_| {
+            Msg::Flush
+        })
+    }
+    fn changed(&mut self) -> Task<Msg> {
+        if !self.demo {
+            self.tell(Command::Settings(Box::new(self.c.clone())));
+        }
+        self.schedule_save()
+    }
+    fn schedule_save(&mut self) -> Task<Msg> {
+        if self.demo {
+            return Task::none();
+        }
+        self.revision += 1;
+        const DELAY: Duration = Duration::from_millis(300);
+        if self.flush_at.replace(Instant::now() + DELAY).is_none() {
+            Self::flush_after(DELAY)
+        } else {
+            Task::none()
+        }
+    }
+    fn stop_capture(&mut self) {
+        if self.capture.take().is_some() {
+            self.tell(Command::Capture(false));
+        }
+    }
+    pub fn update(&mut self, msg: Msg) -> Task<Msg> {
+        match self.handle(msg) {
+            Ok(t) => t,
+            Err(e) => {
+                self.message = e.to_string();
+                Task::none()
+            }
+        }
+    }
+    fn handle(&mut self, msg: Msg) -> Result<Task<Msg>> {
+        let none = Task::none();
+        let before = self.c.current.clone();
+        match msg {
+            Msg::Noop => return Ok(none),
+            Msg::Closed(id) => {
+                if self.window == Some(id) {
+                    self.window = None;
+                    self.backdrop.take();
+                    self.stop_capture();
+                    self.persist();
+                }
+                return Ok(if self.demo { iced::exit() } else { none });
+            }
+            Msg::Flush => {
+                let Some(deadline) = self.flush_at else {
+                    return Ok(none);
+                };
+                if let Some(wait) = deadline.checked_duration_since(Instant::now()) {
+                    return Ok(Self::flush_after(wait));
+                }
+                self.flush_at = None;
+                let (saved, revision, config) = (self.saved.clone(), self.revision, self.c.clone());
+                return Ok(Task::perform(
+                    async move {
+                        tokio::task::spawn_blocking(move || {
+                            Self::save_revision(&saved, revision, &config)
+                        })
+                        .await
+                        .map_err(anyhow::Error::from)
+                        .and_then(|r| r)
+                    },
+                    |result| match result {
+                        Ok(()) => Msg::Noop,
+                        Err(e) => Msg::SaveFailed(e.to_string()),
+                    },
+                ));
+            }
+            Msg::SaveFailed(error) => {
+                config::log(&error);
+                self.message = error;
+                return Ok(none);
+            }
+            Msg::Quit => {
+                self.persist();
+                if self.demo {
+                    return Ok(iced::exit());
+                }
+                self.tell(Command::Quit);
+                return Ok(none);
+            }
+            Msg::Dismiss => {
+                self.message.clear();
+                return Ok(none);
+            }
+            Msg::Language(lang) => {
+                self.c.language = lang;
+                lang.activate();
+                self.message.clear();
+                self.stop_capture();
+            }
+            Msg::Page(p) => {
+                self.page = p;
+                self.stop_capture();
+                return Ok(none);
+            }
+            Msg::Zoom(z) => {
+                self.zoom = z;
+                return Ok(none);
+            }
+            Msg::Native(ev) => match ev {
+                Event::Ready(tx) => {
+                    self.send = Some(tx);
+                    self.tell(Command::Settings(Box::new(self.c.clone())));
+                    return Ok(none);
+                }
+                Event::Open => return Ok(self.open()),
+                Event::Exit => {
+                    // This event is sent only after the worker has restored gamma
+                    // and dropped the tray, hotkeys and overlay windows.
+                    self.persist();
+                    if self.window.is_none() {
+                        // Without a window winit can sleep indefinitely on exit.
+                        std::process::exit(0);
+                    }
+                    return Ok(iced::exit());
+                }
+                // Apply only the tray action, preserving concurrent edits in the GUI.
+                Event::Enabled(on) => return self.handle(Msg::Enabled(on)),
+                Event::Select(name) => return self.handle(Msg::Select(name)),
+                Event::Night(index) => {
+                    // The worker has already applied this selection. Echoing it back
+                    // could roll back a newer hotkey press and reprogram the display.
+                    self.c.choose_night(index);
+                    self.gamma = self.c.gamma.to_string();
+                    return Ok(self.schedule_save());
+                }
+                Event::Startup(v) => {
+                    self.startup = v;
+                    return Ok(none);
+                }
+                Event::Status(s) => {
+                    self.status = s;
+                    return Ok(none);
+                }
+                Event::Warning(e) => {
+                    self.message = e;
+                    return Ok(none);
+                }
+                Event::Captured(k) => {
+                    let Some(i) = self.capture.take() else {
+                        return Ok(none);
+                    };
+                    if k.code == 27 {
+                        return Ok(none);
+                    }
+                    ensure!(
+                        !self
+                            .c
+                            .bindings()
+                            .enumerate()
+                            .any(|(j, x)| i != j && *x == k),
+                        t().taken
+                    );
+                    self.c.bind(i, k);
+                    self.message.clear();
+                }
+            },
+            Msg::Capture(i) => {
+                if self.capture == Some(i) {
+                    self.stop_capture();
+                } else {
+                    self.capture = Some(i);
+                    self.tell(Command::Capture(true));
+                }
+                return Ok(none);
+            }
+            Msg::Unbind(i) => {
+                self.stop_capture();
+                self.c.bind(i, Key::default())
+            }
+            Msg::Select(name) => {
+                if let Some(i) = self.c.presets.iter().position(|p| p.name == name) {
+                    self.c.choose(i);
+                    self.fields();
+                }
+            }
+            Msg::Enabled(v) => self.c.enabled = v,
+            Msg::Notes(v) => self.c.notifications = v,
+            Msg::Startup(v) => {
+                if !self.demo {
+                    platform::set_autostart(v)?;
+                }
+                self.startup = v;
+                return Ok(none);
+            }
+            Msg::Reset => {
+                self.tell(Command::Reset);
+                return Ok(none);
+            }
+            Msg::Toggle => {
+                self.tell(Command::ToggleGamma);
+                return Ok(none);
+            }
+        }
+        if before != self.c.current {
+            let current = &self.c.current;
+            let reparse = before.stroke != current.stroke || before.source() != current.source();
+            let update = (|| -> Result<()> {
+                if reparse {
+                    let shape = art::Shape::parse(current)?;
+                    self.preview = shape.preview(current)?;
+                    self.shape = shape;
+                } else {
+                    self.preview = self.shape.preview(current)?;
+                }
+                Ok(())
+            })();
+            if let Err(e) = update {
+                self.c.current = before;
+                return Err(e);
+            }
+        }
+        Ok(self.changed())
+    }
+}

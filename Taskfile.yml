@@ -1,6 +1,12 @@
 version: '3'
 
 tasks:
+  dev:
+    desc: Launch settings with the optimized Windows build
+    cmds: [cargo run --locked --release --target x86_64-pc-windows-msvc -- --settings]
+  debug:
+    desc: Launch settings with debug symbols and assertions
+    cmds: [cargo run --locked -- --settings]
   test:
     desc: Run all tests
     cmds: [cargo test --locked --workspace]

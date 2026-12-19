@@ -1,4 +1,22 @@
-use iced::{Color, color};
+use crate::i18n::t;
+use crate::{
+    app::{App, Msg},
+    art,
+    config::{Key, actions},
+    i18n::{Language, rtl},
+    platform::key_name,
+};
+use iced::widget::column;
+use iced::{
+    Alignment::Center,
+    Color, ContentFit, Element, Font,
+    Length::{Fill, FillPortion},
+    Theme, color,
+    widget::*,
+    window,
+};
+type El<'a> = Element<'a, Msg>;
+const RUST: Color = color!(0xcd412b);
 pub(crate) const FG: Color = color!(0xf0ede5);
 pub(crate) const DIM: Color = color!(0xb3b6b0);
 pub(crate) const GREEN: Color = color!(0xb4cc88);
@@ -7,3 +25,455 @@ pub(crate) const CARD: Color = color!(0x303433);
 pub(crate) const ACCENT: Color = color!(0xf47960);
 pub(crate) const SELECTED: Color = color!(0x50322b);
 pub(crate) const SELECTED_TEXT: Color = color!(0xffb49e);
+pub const PAGE_COUNT: usize = 4;
+fn pages() -> [&'static str; PAGE_COUNT] {
+    [
+        t().crosshair,
+        t().gamma,
+        t().hotkeys,
+        t().general,
+    ]
+}
+
+// Mirror groups of controls while keeping numeric fields and shortcuts readable.
+fn flow<'a, const N: usize>(mut items: [El<'a>; N]) -> Row<'a, Msg> {
+    if rtl() {
+        items.reverse();
+    }
+    Row::with_children(items)
+}
+macro_rules! controls {
+    ($($item:expr),+ $(,)?) => { flow([$($item.into()),+]) };
+}
+
+
+pub fn theme() -> Theme {
+    static THEME: std::sync::LazyLock<Theme> = std::sync::LazyLock::new(|| {
+        Theme::custom(
+            "RustBuddy",
+            iced::theme::Palette {
+                background: color!(0x232625),
+                text: FG,
+                primary: RUST,
+                success: GREEN,
+                warning: ACCENT,
+                danger: RUST,
+            },
+        )
+    });
+    THEME.clone()
+}
+fn bold() -> Font {
+    Font {
+        weight: iced::font::Weight::Bold,
+        ..Font::with_name("Arial Narrow")
+    }
+}
+fn surface(bg: Color) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(bg.into()),
+        text_color: Some(FG),
+        ..Default::default()
+    }
+}
+fn style(selected: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
+        let mut bg = if selected { SELECTED } else { CARD };
+        if status == button::Status::Pressed {
+            bg = color!(0x653c32)
+        } else if status == button::Status::Hovered && !selected {
+            bg = color!(0x484c48)
+        }
+        button::Style {
+            background: Some(bg.into()),
+            text_color: if status == button::Status::Disabled {
+                color!(0x8b9089)
+            } else if selected {
+                SELECTED_TEXT
+            } else {
+                FG
+            },
+            border: iced::Border {
+                radius: 4.into(),
+                color: ACCENT,
+                width: if selected { 1. } else { 0. },
+            },
+            ..Default::default()
+        }
+    }
+}
+fn btn(label: &str, msg: Msg) -> button::Button<'_, Msg> {
+    button(text(label).size(14))
+        .on_press(msg)
+        .padding([8, 12])
+        .style(style(false))
+}
+fn hint(label: &str) -> El<'_> {
+    text(label).size(14).color(DIM).into()
+}
+fn shortcut(key: Key) -> El<'static> {
+    if key.code == 0 {
+        return hint(t().unbound);
+    }
+    let mut keys = row![].spacing(5).align_y(Center);
+    for (index, label) in key_name(key).split(" + ").enumerate() {
+        if index > 0 {
+            keys = keys.push(text("+").size(14).color(DIM));
+        }
+        let face = container(text(label.to_owned()).size(14).color(FG))
+            .padding([0, 10])
+            .center_y(26)
+            .style(|_| container::Style {
+                background: Some(CARD.into()),
+                border: iced::Border {
+                    color: color!(0x858b85),
+                    width: 1.,
+                    radius: 5.into(),
+                },
+                ..Default::default()
+            });
+        keys = keys.push(
+            container(face)
+                .padding(iced::Padding::default().bottom(2))
+                .style(|_| container::Style {
+                    background: Some(color!(0x656b65).into()),
+                    border: iced::Border::default().rounded(5),
+                    ..Default::default()
+                }),
+        );
+    }
+    keys.into()
+}
+fn toggle(label: &str, v: bool, msg: fn(bool) -> Msg) -> El<'_> {
+    controls![
+        mouse_area(text(label).size(15))
+            .interaction(iced::mouse::Interaction::Pointer)
+            .on_press(msg(!v)),
+        space().width(Fill),
+        toggler(v).size(21).on_toggle(msg).style(|_, s| {
+            let mut st = toggler::default(&Theme::Dark, s);
+            if matches!(
+                s,
+                toggler::Status::Active { is_toggled: true }
+                    | toggler::Status::Hovered { is_toggled: true }
+            ) {
+                st.background = color!(0x809b50).into();
+            }
+            st
+        })
+    ]
+    .align_y(Center)
+    .spacing(10)
+    .into()
+}
+impl App {
+    pub fn view(&self, _: window::Id) -> El<'_> {
+        let game = if self.demo {
+            t().preview
+        } else if self.status.running {
+            t().running
+        } else {
+            t().waiting
+        };
+        let top = container(
+            row![
+                image(self.logo.clone()).width(34).height(34),
+                // Centre the visible glyphs, including the descender of the y.
+                container(
+                    text("RustBuddy")
+                        .font(bold())
+                        .size(24)
+                        .line_height(iced::Pixels(24.))
+                )
+                .center_y(34)
+                .padding(iced::Padding {
+                    bottom: 7.,
+                    ..Default::default()
+                }),
+                space().width(Fill),
+                text(format!("●   {game}"))
+                    .size(13)
+                    .color(if self.status.running { GREEN } else { DIM })
+            ]
+            .spacing(12)
+            .align_y(Center),
+        )
+        .padding([14, 21])
+        .style(surface(DARK));
+        let nav = self.navigation();
+        let side = container(
+            nav.push(space().height(Fill))
+                .push(btn(t().quit, Msg::Quit).width(Fill)),
+        )
+        .padding([20, 12])
+        .width(172)
+        .height(Fill)
+        .style(surface(color!(0x1c1f1e)));
+        column![
+            top,
+            controls![
+                side,
+                container(self.panel())
+                    .padding([20, 24])
+                    .width(Fill)
+                    .height(Fill)
+            ]
+            .height(Fill)
+        ]
+        .into()
+    }
+    pub(crate) fn navigation(&self) -> Column<'_, Msg> {
+        let mut nav = column![].spacing(6);
+        for (i, name) in pages().iter().enumerate() {
+            let tab = container(
+                controls![
+                    image(self.icons[i].clone()).width(19).height(19),
+                    text(*name).size(15)
+                ]
+                .align_y(Center)
+                .spacing(10),
+            )
+            .padding([12, 10])
+            .width(Fill);
+            // Capture the press across the entire tab before the button can
+            // arm a release. Keep Iced's button styling and pointer feedback.
+            nav = nav.push(
+                button(mouse_area(tab).on_press(Msg::Page(i)))
+                    .padding(0)
+                    .width(Fill)
+                    .on_press(Msg::Page(i))
+                    .style(style(i == self.page)),
+            );
+        }
+        nav
+    }
+    fn panel(&self) -> Column<'_, Msg> {
+        let mut title: Vec<El<'_>> = vec![
+            text(pages()[self.page].to_uppercase())
+                .font(bold())
+                .size(29)
+                .line_height(iced::Pixels(39.))
+                .into(),
+            space().width(Fill).into(),
+        ];
+        if self.page < 2 {
+            title.push(shortcut(self.c.keys[1 - self.page]));
+        }
+        if self.page == 0 {
+            title.push(
+                toggler(self.c.enabled)
+                    .label(t().active)
+                    .on_toggle(Msg::Enabled)
+                    .size(21)
+                    .into(),
+            );
+        }
+        if self.page == 3 {
+            title.push(hint(concat!("v", env!("CARGO_PKG_VERSION"))));
+        } else if rtl() {
+            title.reverse();
+        }
+        let title = Row::with_children(title).align_y(Center).spacing(16);
+        let content = match self.page {
+            0 => self.crosshair(),
+            1 => self.gamma_page(),
+            2 => self.hotkeys(),
+            _ => self.general(),
+        };
+        let mut main = column![title].spacing(15);
+        if !self.message.is_empty() {
+            main = main.push(
+                controls![
+                    text(&self.message).width(Fill).size(14).color(ACCENT),
+                    btn(t().ok, Msg::Dismiss)
+                ]
+                .spacing(8)
+                .align_y(Center),
+            );
+        }
+        main = main.push(
+            scrollable(
+                // Keep antialiased edges inside the area repainted on tab changes.
+                // The gutter must be inside the layer for fractional DPI positions.
+                stack![
+                    container(content)
+                        .padding(iced::Padding {
+                            top: 2.,
+                            right: 10.,
+                            bottom: 16.,
+                            ..Default::default()
+                        })
+                        .width(Fill)
+                ]
+                .push_under(space())
+                .clip(true),
+            )
+            .height(Fill),
+        );
+        main
+    }
+    fn crosshair(&self) -> El<'_> {
+        let s = &self.c.current;
+        let selected = self.c.selected.map(|i| &self.c.presets[i]);
+        let preset = pick_list(
+            self.c
+                .presets
+                .iter()
+                .map(|p| p.name.clone())
+                .collect::<Vec<_>>(),
+            selected.map(|p| p.name.clone()),
+            Msg::Select,
+        )
+        .width(Fill)
+        .placeholder(t().pick_preset)
+        .text_size(14);
+        let n = (s.size + 2 * s.outline) as f32 * self.zoom as f32;
+        let scene = stack![
+            image(
+                self.backdrop
+                    .get_or_init(|| crate::app::background().expect("embedded preview"))
+                    .clone()
+            )
+            .width(Fill)
+            .height(Fill)
+            .filter_method(image::FilterMethod::Nearest)
+            .content_fit(ContentFit::Fill),
+            container(
+                image(self.preview.clone())
+                    .opacity(f32::from(s.alpha) / 100.)
+                    .width(n.min(270.))
+                    .height(n.min(270.))
+            )
+            .center(Fill),
+            container(column![
+                container(text(t().preview).font(bold()).size(13))
+                    .padding([4, 8])
+                    .style(surface(DARK)),
+                space().height(Fill),
+                controls![
+                    space().width(Fill),
+                    btn("1×", Msg::Zoom(1)).style(style(self.zoom == 1)),
+                    btn("2×", Msg::Zoom(2)).style(style(self.zoom == 2))
+                ]
+                .spacing(4)
+            ])
+            .padding(12)
+        ]
+        .width(Fill)
+        .height(275)
+        .clip(true);
+        column![
+            preset,
+            scene,
+        ]
+        .spacing(18)
+        .into()
+    }
+    fn gamma_page(&self) -> El<'_> {
+        let s = &self.status;
+        let screen = if !s.running {
+            t().start_rust.to_string()
+        } else {
+            format!(
+                "{}  ·  {}  ·  {}",
+                t().monitor,
+                s.screen,
+                if s.hdr { t().advanced } else { "SDR" }
+            )
+        };
+        let gamma_state = if s.gamma.is_empty() {
+            t().off
+        } else {
+            &s.gamma
+        };
+        let mut ui = column![
+            container(
+                controls![
+                    column![
+                        text(screen).size(14),
+                        text(format!("{}   ·   {gamma_state}", t().brightness))
+                            .size(13)
+                            .color(GREEN)
+                    ]
+                    .width(Fill)
+                    .spacing(3),
+                    button(text(t().toggle_game).size(14))
+                        .on_press_maybe(
+                            (s.running && !s.hdr && s.error.is_none()).then_some(Msg::Toggle)
+                        )
+                        .padding([8, 12]),
+                    btn(t().reset, Msg::Reset)
+                ]
+                .align_y(Center)
+                .spacing(10)
+            )
+            .padding([10, 14])
+            .style(surface(DARK))
+        ]
+        .spacing(12);
+        if !self
+            .gamma
+            .parse::<u16>()
+            .is_ok_and(|v| (100..=250).contains(&v))
+        {
+            ui = ui.push(hint(t().bad_gamma));
+        }
+        if s.hdr {
+            ui = ui.push(text(t().hdr_info).color(ACCENT));
+        }
+        if let Some(e) = &s.error {
+            ui = ui.push(text(e).color(ACCENT));
+        }
+        ui.into()
+    }
+    fn hotkeys(&self) -> El<'_> {
+        let mut rows = column![hint(t().assign)].spacing(14);
+        for (i, (n, key)) in actions().iter().zip(self.c.bindings()).enumerate() {
+            rows = rows.push(
+                controls![
+                    text(*n).size(15),
+                    space().width(Fill),
+                    button(text(if self.capture == Some(i) {
+                        t().press.into()
+                    } else {
+                        key_name(*key)
+                    }))
+                    .width(190)
+                    .padding(9)
+                    .style(style(self.capture == Some(i)))
+                    .on_press(Msg::Capture(i)),
+                    btn(t().unbind, Msg::Unbind(i))
+                ]
+                .align_y(Center)
+                .spacing(8),
+            );
+        }
+        rows.into()
+    }
+    fn general(&self) -> El<'_> {
+        let language = controls![
+            text(t().language),
+            space().width(Fill),
+            pick_list(
+                Language::ALL.as_slice(),
+                Some(self.c.language),
+                Msg::Language
+            )
+            .width(210)
+            .padding(8)
+        ]
+        .align_y(Center);
+        column![
+            language,
+            toggle(t().startup, self.startup, Msg::Startup),
+            toggle(t().notify, self.c.notifications, Msg::Notes),
+        ]
+        .spacing(13)
+        .align_x(if rtl() {
+            iced::Alignment::End
+        } else {
+            iced::Alignment::Start
+        })
+        .into()
+    }
+}

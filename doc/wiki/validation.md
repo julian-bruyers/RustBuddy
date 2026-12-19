@@ -2,8 +2,17 @@
 
 Record the build, Rust version, GPU driver, output, scaling, observed result and any exceptions. The following require an interactive machine and are separate from CI.
 
+- [ ] Switch through all seven languages under General. Check the tray menu, in-game messages, numerals, placeholders, glyphs and Arabic reading order. Restart and reimport a profile with a custom SVG and a Unicode preset name. Check existing settings without a language field start in English.
+- [ ] Launch twice, close settings, reopen from tray, enable and disable autostart, then exit. Verify one tray icon and one instance.
+- [ ] Right-click the tray icon in Windows light and dark modes. Check the dark menu, highlight, check marks and preset submenu at different monitor scales. Select a preset with the arrow keys and Enter, then reopen and dismiss with Esc. With a Windows contrast theme enabled, verify that the system menu colours take precedence.
+- [ ] Use a supported SDR monitor on NVIDIA with a second display. Capture the initial RGB curves. Toggle the correction, Alt+Tab repeatedly, minimize and exit both normally and after moving Rust. Verify original curves and an unchanged second monitor.
+- [ ] Reset while paused, return to Rust and confirm no automatic reactivation. Check disconnection, recovery after a controlled process termination and an external calibration conflict. Use a disposable test profile.
+- [ ] Try HDR and a mirrored display. Gamma must stay disabled. Verify that the independent crosshair remains usable.
+- [ ] Test windowed and borderless modes at different DPI values. Compare SVG preview with the client center. Confirm click-through and no focus loss during notifications.
+- [ ] Run `cargo test --locked --bin rustbuddy windows_notice_slide -- --ignored` to check the native notification window off-screen. In Rust, switch between short and long preset names. Check that the 340 × 40 px box slides in and out at the top right, stays inside the game window and reverses smoothly when a new message arrives during exit.
 - [ ] With **Gameplay only** enabled, check the main menu, server browser, inventory, loot, crafting, map, death screen and Escape menu. Check the map with the hotbar visible. Aim at a door and away again. Compare the default sight and Classic at 20 px. Manual off must survive each transition.
 - [ ] Compare frame times with **Gameplay only** enabled and disabled under the same conditions. Verify that focus loss and releasing the cursor hide the sight, and that switching monitors and changing resolution discard old results.
+- [ ] Verify keyboard, modified keys, Mouse 4 and Mouse 5. Hold each toggle and check for a single transition.
 
 ## HUD reference images
 
