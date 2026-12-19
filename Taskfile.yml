@@ -1,6 +1,14 @@
 version: '3'
 
 tasks:
+  setup:
+    desc: Prepare the toolchain, fetch dependencies and run all checks
+    cmds:
+      - rustup show active-toolchain
+      - rustup component add clippy rustfmt
+      - cargo fetch --locked --target x86_64-pc-windows-msvc
+      - cargo xtask setup
+      - task: check
   dev:
     desc: Launch settings with the optimized Windows build
     cmds: [cargo run --locked --release --target x86_64-pc-windows-msvc -- --settings]
@@ -14,10 +22,24 @@ tasks:
   test:
     desc: Run all tests
     cmds: [cargo test --locked --workspace]
+  check:
+    desc: Check formatting, run Clippy and test the workspace
+    cmds:
+      - cargo fmt --all -- --check
+      - cargo clippy --locked --workspace --all-targets -- -D warnings
+      - task: test
   build:
     aliases: ['build:win-amd64']
     desc: Build the release executable for Windows AMD64
     cmds: [cargo xtask build]
+  bundle:
+    desc: Package EXE and MSI with SHA-256 checksums
+    cmds: [cargo xtask bundle]
   clean:
     desc: Remove Cargo build outputs
     cmds: [cargo clean]
+  release:
+    desc: Check and bundle the current Cargo version for tagging
+    cmds:
+      - task: check
+      - cargo xtask release
