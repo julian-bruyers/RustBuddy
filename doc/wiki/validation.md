@@ -2,6 +2,8 @@
 
 Record the build, Rust version, GPU driver, output, scaling, observed result and any exceptions. The following require an interactive machine and are separate from CI.
 
+After `task bundle`, close Rust and RustBuddy and run `./scripts/test-tray.ps1 -Maintenance target/x86_64-pc-windows-msvc/release/maintenance.exe`. The test uses a fresh profile in the Windows temporary directory. It checks first run, subsequent background startup, single-instance activation and shutdown by the MSI helper with settings open and closed. Run `cargo test --locked windows_shell_roundtrip -- --ignored` for the native tray and off-screen overlay checks. Neither test changes the monitor curve.
+
 - [ ] Switch through all seven languages under General. Check the tray menu, in-game messages, numerals, placeholders, glyphs and Arabic reading order. Restart and reimport a profile with a custom SVG and a Unicode preset name. Check existing settings without a language field start in English.
 - [ ] Launch twice, close settings, reopen from tray, enable and disable autostart, then exit. Verify one tray icon and one instance.
 - [ ] Right-click the tray icon in Windows light and dark modes. Check the dark menu, highlight, check marks and preset submenu at different monitor scales. Select a preset with the arrow keys and Enter, then reopen and dismiss with Esc. With a Windows contrast theme enabled, verify that the system menu colours take precedence.
@@ -18,6 +20,7 @@ Record the build, Rust version, GPU driver, output, scaling, observed result and
 - [ ] Save green, change to red, restart, reload green, save a red copy and export. Import on a second profile with the original SVG unavailable. Confirm invalid imports leave the selection intact.
 - [ ] Check the update flow with an offline connection, an equal version, a draft, a prerelease, a skipped release and a newer stable release. Confirm there is no foreground interruption.
 - [ ] Enable startup in an older MSI installation. With Rust running, check for a newer public release. Confirm that RustBuddy upgrades and restarts only after Rust exits. Check that presets, startup and the desktop shortcut are preserved.
+- [ ] Uninstall while RustBuddy is running. Confirm the tray icon and startup entry disappear and settings remain. Repeat with a startup entry pointing to a portable copy and confirm that entry survives.
 
 ## Raid planner
 
