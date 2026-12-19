@@ -371,6 +371,62 @@ fn night_editor_maintains_independent_draft_and_hotkey_selection() -> Result<()>
 }
 
 #[test]
+#[ignore = "render the crosshair at multiple window sizes"]
+fn crosshair_preview() -> Result<()> {
+    use iced_tiny_skia::graphics::Image;
+    let mut app = App::new(Config::default(), String::new(), true);
+    app.page = ui::CROSSHAIR_PAGE;
+    let mut renderer = Renderer::new(Font::with_name("Segoe UI"), Pixels(16.));
+    let theme = ui::theme();
+    let style = renderer::Style {
+        text_color: theme.palette().text,
+    };
+    let mut previous = iced::Size::ZERO;
+    for size in [(960, 660), (1024, 710), (1920, 1008)] {
+        let mut view = UserInterface::build(
+            app.view(window::Id::unique()),
+            size.into(),
+            Default::default(),
+            &mut renderer,
+        );
+        let cursor = mouse::Cursor::Unavailable;
+        view.update(
+            &[iced::Event::Window(window::Event::RedrawRequested(
+                iced::time::Instant::now(),
+            ))],
+            cursor,
+            &mut renderer,
+            &mut clipboard::Null,
+            &mut Vec::new(),
+        );
+        view.draw(&mut renderer, &theme, &style, cursor);
+        let backdrop = app.backdrop.get().unwrap().id();
+        let (scene, crop) = renderer
+            .layers()
+            .iter()
+            .find_map(|layer| {
+                layer.images.iter().find_map(|img| match img {
+                    Image::Raster { image, bounds, .. } if image.handle.id() == backdrop => {
+                        Some((*bounds, layer.bounds))
+                    }
+                    _ => None,
+                })
+            })
+            .expect("visible backdrop");
+        assert!((scene.width - super::SCENE_SIZE.width as f32).abs() < 0.01);
+        assert!((scene.height - super::SCENE_SIZE.height as f32).abs() < 0.01);
+        assert!(scene.center().distance(crop.center()) < 1.);
+        assert!(crop.width > previous.width && crop.height > previous.height);
+        previous = crop.size();
+        let rgba = renderer.screenshot(size.into(), 1., theme.palette().background);
+        Pixmap::from_vec(rgba, IntSize::from_wh(size.0, size.1).unwrap())
+            .unwrap()
+            .save_png(format!("target/crosshair-{}.png", size.0))?;
+    }
+    Ok(())
+}
+
+#[test]
 #[ignore = "render the night editor without opening any windows or changing gamma"]
 fn night_preview() -> Result<()> {
     use crate::{i18n::Language, ui::night::Edit};

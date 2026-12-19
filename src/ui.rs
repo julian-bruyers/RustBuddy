@@ -1,6 +1,6 @@
 use crate::i18n::t;
 use crate::{
-    app::{App, Msg},
+    app::{App, Msg, SCENE_SIZE},
     art,
     config::{Key, actions},
     i18n::{Language, rtl},
@@ -9,7 +9,7 @@ use crate::{
 use iced::widget::column;
 use iced::{
     Alignment::Center,
-    Color, ContentFit, Element, Font,
+    Color, Element, Font,
     Length::{Fill, FillPortion},
     Theme, color,
     widget::*,
@@ -323,13 +323,6 @@ impl App {
             title.reverse();
         }
         let title = Row::with_children(title).align_y(Center).spacing(16);
-        let content = match self.page {
-            GAMMA_PAGE => self.gamma_page(),
-            CROSSHAIR_PAGE => self.crosshair(),
-            RAID_PAGE => self.raid.view(),
-            HOTKEYS_PAGE => self.hotkeys(),
-            _ => self.general(),
-        };
         let mut main = column![title].spacing(15);
         if let Some(r) = &self.release {
             let note = r
@@ -369,28 +362,37 @@ impl App {
                 .align_y(Center),
             );
         }
-        main = main.push(
-            scrollable(
-                // Keep antialiased edges inside the area repainted on tab changes.
-                // The gutter must be inside the layer for fractional DPI positions.
-                stack![
-                    container(content)
-                        .padding(iced::Padding {
-                            top: 2.,
-                            right: 10.,
-                            bottom: 16.,
-                            ..Default::default()
-                        })
-                        .width(Fill)
-                ]
-                .push_under(space())
-                .clip(true),
-            )
-            .height(Fill),
-        );
-        main
+        main.push(match self.page {
+            GAMMA_PAGE => Self::scroll_panel(self.gamma_page()),
+            CROSSHAIR_PAGE => {
+                responsive(|size| Self::scroll_panel(self.crosshair(size.height))).into()
+            }
+            RAID_PAGE => Self::scroll_panel(self.raid.view()),
+            HOTKEYS_PAGE => Self::scroll_panel(self.hotkeys()),
+            _ => Self::scroll_panel(self.general()),
+        })
     }
-    fn crosshair(&self) -> El<'_> {
+    fn scroll_panel(content: El<'_>) -> El<'_> {
+        scrollable(
+            // Keep antialiased edges inside the area repainted on tab changes.
+            // The gutter must be inside the layer for fractional DPI positions.
+            stack![
+                container(content)
+                    .padding(iced::Padding {
+                        top: 2.,
+                        right: 10.,
+                        bottom: 16.,
+                        ..Default::default()
+                    })
+                    .width(Fill)
+            ]
+            .push_under(space())
+            .clip(true),
+        )
+        .height(Fill)
+        .into()
+    }
+    fn crosshair(&self, available_height: f32) -> El<'_> {
         let s = &self.c.current;
         let selected = self.c.selected.map(|i| &self.c.presets[i]);
         let preset = pick_list(
@@ -454,16 +456,30 @@ impl App {
                 .into()
         };
         let n = (s.size + 2 * s.outline) as f32 * self.zoom as f32;
+        // Reserve room for presets, shape controls and the scroll gutter.
+        let controls_height = if inline { 204. } else { 244. };
+        let scene_height = (available_height - controls_height)
+            .clamp(275., SCENE_SIZE.height as f32)
+            .floor();
+        let backdrop = self
+            .backdrop
+            .get_or_init(|| crate::app::background().expect("embedded preview"));
         let scene = stack![
-            image(
-                self.backdrop
-                    .get_or_init(|| crate::app::background().expect("embedded preview"))
-                    .clone()
-            )
-            .width(Fill)
-            .height(Fill)
-            .filter_method(image::FilterMethod::Nearest)
-            .content_fit(ContentFit::Fill),
+            responsive(move |size| {
+                // Keep one source pixel per logical pixel, centred on the sight.
+                let width = (size.width as u32).clamp(1, SCENE_SIZE.width);
+                let height = (size.height as u32).clamp(1, SCENE_SIZE.height);
+                image(backdrop.clone())
+                    .crop(iced::Rectangle {
+                        x: (SCENE_SIZE.width - width) / 2,
+                        y: (SCENE_SIZE.height - height) / 2,
+                        width,
+                        height,
+                    })
+                    .width(width)
+                    .height(height)
+                    .into()
+            }),
             container(
                 image(self.preview.clone())
                     .opacity(f32::from(s.alpha) / 100.)
@@ -485,8 +501,10 @@ impl App {
             ])
             .padding(12)
         ]
+        // Stack only gives overlays their own clip layer in tiny-skia.
+        .push_under(space())
         .width(Fill)
-        .height(275)
+        .height(scene_height)
         .clip(true);
         let mut shapes = row![].spacing(6);
         for (i, p) in self.shapes.iter().enumerate() {
@@ -499,7 +517,7 @@ impl App {
             );
         }
         let left = column![
-            scene,
+            container(scene).max_width(SCENE_SIZE.width),
             controls![
                 text(if s.svg.is_some() {
                     t().custom

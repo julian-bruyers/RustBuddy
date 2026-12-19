@@ -191,11 +191,13 @@ pub struct App {
 fn hex(s: &str) -> String {
     s.trim().trim_start_matches('#').to_uppercase()
 }
+pub const SCENE_SIZE: iced::Size<u32> = iced::Size::new(1280, 704);
+
 pub fn background() -> Result<image::Handle> {
     Ok(art::handle(&art::bitmap(
         include_str!("../resources/preview.svg"),
-        800,
-        440,
+        SCENE_SIZE.width,
+        SCENE_SIZE.height,
         0,
     )?))
 }
@@ -338,7 +340,7 @@ impl App {
         }
         let (id, task) = window::open(window::Settings {
             size: iced::Size::new(1024., 710.),
-            min_size: Some(iced::Size::new(840., 570.)),
+            min_size: Some(iced::Size::new(960., 660.)),
             position: window::Position::Centered,
             icon: window::icon::from_rgba(
                 include_bytes!("../resources/icons/window.rgba").to_vec(),
