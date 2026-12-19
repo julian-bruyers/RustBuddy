@@ -9,7 +9,7 @@ iced_tiny_skia = { path = "vendor/iced_tiny_skia" }
 [package]
 name = "rustbuddy"
 default-run = "rustbuddy"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2024"
 publish = false
 build = "build.rs"
