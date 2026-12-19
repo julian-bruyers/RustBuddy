@@ -436,7 +436,7 @@ impl canvas::Program<Msg> for Plot {
             &Path::line(xy(area, 0, 0), xy(area, 255, 255)),
             Stroke::default().with_color(color!(0x656c69)),
         );
-        let colors = [ACCENT, color!(0xff6457), GREEN, color!(0x70baff)];
+        let colors = [Color::WHITE, color!(0xff6457), GREEN, color!(0x70baff)];
         for ch in [1, 2, 3, 0] {
             if ch != self.channel && (ch == 0 || self.channel != 0) {
                 continue;
