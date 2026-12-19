@@ -23,8 +23,6 @@ Use `task check` to repeat the checks without setup, `task test` to run just the
 
 ## Preview GIF
 
-On GitHub, open **Actions → Preview GIF → Run workflow**, select a branch and language, then download the `rustbuddy-preview-<language>` artifact from the completed run. The workflow leaves the repository unchanged.
-
 To regenerate [the English README preview](resource/showcase.gif) locally, install Python 3.14 with pip and run the following in the project root.
 
 ```powershell
