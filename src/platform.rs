@@ -1,5 +1,6 @@
 use crate::config::Key;
 use crate::i18n::t;
+use crate::installation::{CLASS, RUN, TITLE, registry_string, startup_command};
 use anyhow::{Context, Result, ensure};
 use std::{
     mem::size_of,
@@ -23,9 +24,101 @@ use windows_sys::{
 pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
+fn font_face() -> *const u16 {
+    match crate::i18n::Language::current() {
+        crate::i18n::Language::Chinese => w!("Microsoft YaHei UI"),
+        crate::i18n::Language::Hindi => w!("Nirmala UI"),
+        _ => w!("Segoe UI"),
+    }
+}
+pub fn color(hex: &str) -> Option<String> {
+    use windows_sys::Win32::UI::Controls::Dialogs::*;
+    let [r, g, b] = crate::art::rgb(hex).ok()?;
+    let mut custom = [0u32; 16];
+    let mut dlg = CHOOSECOLORW {
+        lStructSize: size_of::<CHOOSECOLORW>() as _,
+        lpCustColors: custom.as_mut_ptr(),
+        rgbResult: u32::from_le_bytes([r, g, b, 0]),
+        Flags: CC_FULLOPEN | CC_RGBINIT,
+        ..Default::default()
+    };
+    if unsafe { ChooseColorW(&mut dlg) } == 0 {
+        return None;
+    }
+    let [r, g, b, _] = dlg.rgbResult.to_le_bytes();
+    Some(format!("{r:02X}{g:02X}{b:02X}"))
+}
 pub fn string(b: &[u16]) -> String {
     String::from_utf16_lossy(&b[..b.iter().position(|&x| x == 0).unwrap_or(b.len())])
 }
+const TRAY: u32 = WM_APP + 10;
+const OPEN: u32 = WM_APP + 11;
+static RECREATE: AtomicU32 = AtomicU32::new(0);
+thread_local! {static EVENTS:std::cell::RefCell<Vec<u32>>=const{std::cell::RefCell::new(Vec::new())};}
+pub fn alert(msg: &str) {
+    unsafe {
+        MessageBoxW(
+            null_mut(),
+            wide(msg).as_ptr(),
+            TITLE,
+            MB_OK | MB_ICONWARNING,
+        );
+    }
+}
+pub fn single() -> Result<bool> {
+    // Kept open until process exit.
+    unsafe {
+        let h = CreateMutexW(null(), 0, w!("Local\\RustBuddy.Main"));
+        let err = GetLastError();
+        ensure!(!h.is_null(), t().instance);
+        if err != ERROR_ALREADY_EXISTS {
+            return Ok(true);
+        }
+        for _ in 0..30 {
+            let other = FindWindowW(CLASS, TITLE);
+            if !other.is_null() {
+                SetForegroundWindow(other);
+                PostMessageW(other, OPEN, 0, 0);
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        Ok(false)
+    }
+}
+pub fn autostart() -> bool {
+    registry_string(RUN, TITLE).is_some_and(|value| {
+        std::env::current_exe()
+            .is_ok_and(|exe| value.eq_ignore_ascii_case(&startup_command(&exe.to_string_lossy())))
+    })
+}
+pub fn set_autostart(enable: bool) -> Result<()> {
+    unsafe {
+        if enable {
+            let arg = wide(&startup_command(
+                &std::env::current_exe()?.to_string_lossy(),
+            ));
+            ensure!(
+                SHSetValueW(
+                    HKEY_CURRENT_USER,
+                    RUN,
+                    TITLE,
+                    REG_SZ,
+                    arg.as_ptr().cast(),
+                    (arg.len() * 2) as _
+                ) == 0,
+                t().startup_failed
+            );
+        } else if autostart() {
+            ensure!(
+                SHDeleteValueW(HKEY_CURRENT_USER, RUN, TITLE) == 0,
+                t().disable_failed
+            );
+        }
+    }
+    Ok(())
+}
+
 pub fn bindable(k: u16) -> bool {
     matches!(k,5|6|8|9|13|19|20|32..=40|44..=46|48..=57|65..=90|96..=135|144|145|186..=192|219..=222|226)
 }
@@ -238,5 +331,283 @@ impl Game {
     }
     pub fn display_changed(&mut self) {
         self.bounds = None;
+    }
+}
+const NOTICE_SIZE: (i32, i32) = (340, 40);
+const NOTICE_MARGIN: i32 = 20;
+
+// Keep the full label centred in a fixed bitmap. Only the part inside the
+// game client is submitted to Windows, even on adjacent monitors.
+fn notice_frame(
+    (x, y, width, height): (i32, i32, i32, i32),
+    progress: f32,
+) -> Option<((i32, i32), i32)> {
+    let (w, h) = NOTICE_SIZE;
+    if width < w || height < h {
+        return None;
+    }
+    let travel = w + NOTICE_MARGIN.min(width - w);
+    let distance = (travel as f32 * progress).round() as i32;
+    let center = (
+        x + width - distance + w / 2,
+        y + NOTICE_MARGIN.min(height - h) + h / 2,
+    );
+    (distance > 0).then_some((center, distance.min(w)))
+}
+
+struct LayerBitmap {
+    dc: HDC,
+    bitmap: HBITMAP,
+    old: HGDIOBJ,
+}
+impl Drop for LayerBitmap {
+    fn drop(&mut self) {
+        unsafe {
+            SelectObject(self.dc, self.old);
+            DeleteObject(self.bitmap);
+            DeleteDC(self.dc);
+        }
+    }
+}
+
+// An independent non-activating layered window consumes premultiplied BGRA.
+#[derive(Default)]
+pub struct Layer {
+    window: HWND,
+    position: Option<(i32, i32)>,
+    serial: u64,
+    visible_width: i32,
+    surface: Option<LayerBitmap>,
+}
+impl Layer {
+    pub fn shown_at(&self, center: (i32, i32)) -> bool {
+        self.position == Some(center)
+    }
+    pub fn hide(&mut self) {
+        if self.position.take().is_some() {
+            unsafe {
+                ShowWindow(self.window, SW_HIDE);
+            }
+        }
+    }
+    pub fn present_notice(
+        &mut self,
+        game: &Game,
+        progress: f32,
+        serial: u64,
+        text: &str,
+    ) -> Result<()> {
+        let Some((center, width)) = game.bounds.and_then(|b| notice_frame(b, progress)) else {
+            self.hide();
+            return Ok(());
+        };
+        self.present(center, serial, None, text, width)
+    }
+    pub fn present_crosshair(
+        &mut self,
+        center: (i32, i32),
+        serial: u64,
+        pixels: &resvg::tiny_skia::Pixmap,
+    ) -> Result<()> {
+        self.present(center, serial, Some(pixels), "", pixels.width() as i32)
+    }
+    fn present(
+        &mut self,
+        center: (i32, i32),
+        serial: u64,
+        pixels: Option<&resvg::tiny_skia::Pixmap>,
+        text: &str,
+        visible_width: i32,
+    ) -> Result<()> {
+        let redraw = self.serial != serial || self.surface.is_none();
+        let upload = redraw || self.visible_width != visible_width;
+        if self.position == Some(center) && !upload {
+            return Ok(());
+        }
+        let (w, h) = pixels.map_or(NOTICE_SIZE, |p| (p.width() as i32, p.height() as i32));
+        unsafe {
+            if self.window.is_null() {
+                self.window = CreateWindowExW(
+                    WS_EX_LAYERED
+                        | WS_EX_TRANSPARENT
+                        | WS_EX_TOPMOST
+                        | WS_EX_NOACTIVATE
+                        | WS_EX_TOOLWINDOW,
+                    w!("STATIC"),
+                    null(),
+                    WS_POPUP,
+                    0,
+                    0,
+                    w,
+                    h,
+                    null_mut(),
+                    null_mut(),
+                    null_mut(),
+                    null(),
+                );
+                ensure!(!self.window.is_null(), t().overlay_error);
+            }
+            let dst = POINT {
+                x: center.0 - w / 2,
+                y: center.1 - h / 2,
+            };
+            if redraw {
+                let info = BITMAPINFO {
+                    bmiHeader: BITMAPINFOHEADER {
+                        biSize: size_of::<BITMAPINFOHEADER>() as _,
+                        biWidth: w,
+                        biHeight: -h,
+                        biPlanes: 1,
+                        biBitCount: 32,
+                        biCompression: BI_RGB,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                };
+                let dc = CreateCompatibleDC(null_mut());
+                ensure!(!dc.is_null(), t().overlay_error);
+                let mut ptr = null_mut();
+                let bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut ptr, null_mut(), 0);
+                if bitmap.is_null() || ptr.is_null() {
+                    DeleteDC(dc);
+                    anyhow::bail!(t().overlay_error)
+                }
+                let old = SelectObject(dc, bitmap);
+                let bytes = std::slice::from_raw_parts_mut(ptr.cast::<u8>(), (w * h * 4) as usize);
+                if let Some(p) = pixels {
+                    for (dst, src) in bytes
+                        .as_chunks_mut::<4>()
+                        .0
+                        .iter_mut()
+                        .zip(p.data().as_chunks::<4>().0)
+                    {
+                        dst.copy_from_slice(&[src[2], src[1], src[0], src[3]]);
+                    }
+                } else {
+                    for (i, p) in bytes.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                        p.copy_from_slice(if i % (w as usize) < 5 {
+                            &[43, 65, 205, 255]
+                        } else {
+                            &[31, 32, 30, 255]
+                        });
+                    }
+                    let font = CreateFontW(-17, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 4, 0, font_face());
+                    let prev = SelectObject(dc, font);
+                    SetBkMode(dc, TRANSPARENT as _);
+                    SetTextColor(dc, 0xe5edf0);
+                    let mut label = wide(text);
+                    DrawTextW(
+                        dc,
+                        label.as_mut_ptr(),
+                        -1,
+                        &mut RECT {
+                            left: 10,
+                            top: 0,
+                            right: w - 8,
+                            bottom: h,
+                        },
+                        DT_CENTER
+                            | DT_VCENTER
+                            | DT_SINGLELINE
+                            | DT_END_ELLIPSIS
+                            | DT_NOPREFIX
+                            | if crate::i18n::rtl() { DT_RTLREADING } else { 0 },
+                    );
+                    GdiFlush();
+                    for pixel in bytes.as_chunks_mut::<4>().0 {
+                        pixel[3] = 255;
+                    }
+                    SelectObject(dc, prev);
+                    DeleteObject(font);
+                }
+                self.surface = Some(LayerBitmap { dc, bitmap, old });
+            }
+            if upload {
+                let blend = BLENDFUNCTION {
+                    BlendOp: AC_SRC_OVER as _,
+                    SourceConstantAlpha: 255,
+                    AlphaFormat: AC_SRC_ALPHA as _,
+                    BlendFlags: 0,
+                };
+                let ok = UpdateLayeredWindow(
+                    self.window,
+                    null_mut(),
+                    &dst,
+                    &SIZE {
+                        cx: visible_width,
+                        cy: h,
+                    },
+                    self.surface.as_ref().unwrap().dc,
+                    &POINT::default(),
+                    0,
+                    &blend,
+                    ULW_ALPHA,
+                );
+                (ok != 0).then_some(()).context(t().overlay_error)?;
+            }
+            SetWindowPos(
+                self.window,
+                HWND_TOPMOST,
+                dst.x,
+                dst.y,
+                visible_width,
+                h,
+                SWP_SHOWWINDOW | SWP_NOACTIVATE,
+            );
+            self.position = Some(center);
+            self.visible_width = visible_width;
+            self.serial = serial;
+        }
+        Ok(())
+    }
+}
+impl Drop for Layer {
+    fn drop(&mut self) {
+        if !self.window.is_null() {
+            unsafe {
+                DestroyWindow(self.window);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notice_stays_inside_the_top_right_of_the_game() {
+        let bounds = (-1920, 100, 1600, 900);
+        assert_eq!(notice_frame(bounds, 0.0), None);
+        assert_eq!(notice_frame(bounds, 0.5), Some(((-330, 140), 180)));
+        assert_eq!(notice_frame(bounds, 1.0), Some(((-510, 140), 340)));
+        assert_eq!(notice_frame((0, 0, 340, 40), 1.0), Some(((170, 20), 340)));
+        assert_eq!(notice_frame((0, 0, 339, 40), 1.0), None);
+    }
+
+    #[test]
+    #[ignore = "requires an interactive Windows desktop"]
+    fn windows_notice_slide() {
+        let game = Game {
+            bounds: Some((-30000, -30000, 1000, 800)),
+            focused: true,
+            ..Game::default()
+        };
+        let mut layer = Layer::default();
+        let long = "A very long preset name that exceeds the width of the box";
+        for (progress, serial, text, left, right) in [
+            (0.5, 1, "A", -29180, -29000),
+            (1.0, 1, "A", -29360, -29020),
+            (1.0, 2, long, -29360, -29020),
+            (0.5, 2, long, -29180, -29000),
+        ] {
+            layer.present_notice(&game, progress, serial, text).unwrap();
+            let mut r = RECT::default();
+            assert_ne!(unsafe { GetWindowRect(layer.window, &mut r) }, 0);
+            assert_eq!((r.left, r.right), (left, right));
+            assert_eq!((r.top, r.bottom), (-29980, -29940));
+        }
+        layer.present_notice(&game, 0.0, 2, "").unwrap();
+        assert_eq!(unsafe { IsWindowVisible(layer.window) }, 0);
     }
 }
