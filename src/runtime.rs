@@ -236,11 +236,9 @@ fn run(
         if tx.is_closed() {
             break;
         }
-        if capture {
-            if let Some(key) = platform::capture() {
-                capture = false;
-                send(Event::Captured(key));
-            }
+        if capture && let Some(key) = platform::capture() {
+            capture = false;
+            send(Event::Captured(key));
         }
         if !capture && binding.update(c.keys[2], now, |key| tray.reset_binding(key)) {
             send(Event::Warning(t().conflict.into()));
