@@ -107,6 +107,12 @@ fn shared_inventory_and_recipe_switch() {
     }
     r.stock[ROCKET] = Some(7);
     assert_eq!(compute(&r).plans[0].bill.status, Status::Ready);
+    r.goals.clear();
+    let result = compute(&r);
+    assert_eq!(result.capacity[&4].now, 1);
+    assert_eq!(result.capacity[&1].now, 2);
+    r.stock = [None; N];
+    assert!(compute(&r).capacity.is_empty());
 }
 #[test]
 fn check_unknown_zero_and_components() {
@@ -186,6 +192,29 @@ fn compare_pure_and_mixed() {
     assert_eq!(result.plans[1].bill.need[SULFUR], 2200);
     r.stock[TECH] = Some(0);
     assert_eq!(compute(&r).plans[1].bill.status, Status::Short);
+}
+#[test]
+fn reverse_limits() {
+    let mut r = plan(&[], 1);
+    r.stock[SULFUR] = Some(4200);
+    let c = compute(&r).capacity[&1];
+    assert_eq!(
+        (c.now, c.crafted, c.possible, c.checks[COAL]),
+        (0, 0, 1, 5850)
+    );
+    r.stock = [None; N];
+    r.stock[POWDER] = Some(1950);
+    assert_eq!(compute(&r).capacity[&1].possible, 1);
+    r.stock[EXP] = Some(30);
+    r.stock[PIPE] = Some(6);
+    assert_eq!(compute(&r).capacity[&1].crafted, 1);
+    r.stock = [None; N];
+    r.allowed = 3;
+    r.stock[C4] = Some(3);
+    r.stock[ROCKET] = Some(3);
+    let c = compute(&r).capacity[&1];
+    assert_eq!(c.now, 3);
+    assert!(!c.limited);
 }
 #[test]
 fn shared_stock_matches_brute_force() {

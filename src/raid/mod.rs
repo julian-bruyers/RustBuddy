@@ -5,6 +5,7 @@ mod optimizer;
 mod tests;
 use catalog::*;
 use crafting::*;
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,9 +49,19 @@ pub struct Variant {
     pub estimated: bool,
     pub allocation: Vec<Counts>,
 }
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Capacity {
+    pub now: u64,
+    pub crafted: u64,
+    pub possible: u64,
+    pub limited: bool,
+    pub checks: Amounts,
+    pub loadout: Counts,
+}
 #[derive(Default, Debug, Clone)]
 pub struct Report {
     pub plans: Vec<Variant>,
+    pub capacity: BTreeMap<usize, Capacity>,
     pub limited: bool,
     pub unsupported: u16,
 }
@@ -61,6 +72,17 @@ impl Request {
     pub fn solve(&self, cancel: &AtomicBool) -> Report {
         let mut report = Report::default();
         if self.goals.is_empty() {
+            if self.stock.iter().any(Option::is_some) {
+                for t in targets() {
+                    if cancel.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    report
+                        .capacity
+                        .entry(t.profile)
+                        .or_insert_with(|| optimizer::capacity(*t, self, cancel));
+                }
+            }
             return report;
         }
         let rows: Vec<_> = self
