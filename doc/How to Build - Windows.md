@@ -19,7 +19,7 @@ On Windows x64, install the following tools and make sure their command-line pro
 3. Run `task dev` for the optimized settings window or `task debug` for an unoptimized build with debug symbols. `cargo run --locked --release --target x86_64-pc-windows-msvc -- --preview` opens an isolated preview without tray processing, autostart changes, saved settings or monitor correction.
 4. Run `task bundle` to build and package the app, then `./scripts/test-package.ps1` to verify the checksums. The portable EXE, installer and SHA-256 manifest are in `dist/`.
 
-Use `task check` to repeat the checks without setup, `task test` to run just the tests or `task build` (alias `task build:win-amd64`) to build the release executable without packaging it.
+Use `task check` to repeat the checks without setup, `task test` to run just the tests or `task build` to build the release executable without packaging it.
 
 ## Preview GIF
 
