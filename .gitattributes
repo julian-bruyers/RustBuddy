@@ -8,5 +8,7 @@
 *.ico binary
 *.rgba binary
 
-* -linguist-detectable
-*.rs linguist-detectable linguist-language=Rust
+*.rs linguist-detectable=true
+*.py linguist-detectable=false
+*.sh linguist-detectable=false
+*.ps1 linguist-detectable=false
