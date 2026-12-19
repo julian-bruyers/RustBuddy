@@ -49,6 +49,8 @@ Open **Raid planner** in settings. Start in **Simple**. There is no raid overlay
 - **Inventory only** gives alternative targets. Seven rockets can break one stone wall **or** two garage doors. Each row starts with the entire inventory. Compare ready explosives, confirmed crafting and conditional results. Expand the last column to check unreported amounts. Select the target to plan it.
 - **Both** shows the raid loadout, remaining crafts and ingredients. Blank means unreported. Enter 0 to confirm an empty stock. Pipes can be supplied directly or made from the listed ingredients. Recipe details show these stages separately.
 
+Switch to **Advanced** to compare every allowed explosive and a mixed plan. Right-click an explosive to use only that type. Left-click to add or remove other types. Click HP to separate one damaged piece. Material tags only affect display. **Clear plan** clears targets and stock. Only the workbench or mixing table preference is saved across sessions. Switching views keeps the current plan.
+
 For one stone wall and one garage door with two rockets in stock, select rockets alone. Five more rockets cost 7,000 sulfur and 9,750 charcoal at the workbench or 6,500 charcoal at the mixing table, plus other ingredients. Entering gunpowder or explosives reduces the remaining craft costs. See [Raid data and assumptions](raid.md) for estimates, exceptions and artwork.
 
 ## General

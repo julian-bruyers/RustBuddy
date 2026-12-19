@@ -91,6 +91,14 @@ impl State {
             16,
         )
     }
+    pub fn switch(&self) -> El<'static> {
+        controls![
+            tag(t().raid_simple, !self.advanced, Mode(false)),
+            tag(t().raid_advanced, self.advanced, Mode(true))
+        ]
+        .spacing(4)
+        .into()
+    }
     fn search(&self, stock: bool) -> El<'_> {
         let q = self.query.to_lowercase();
         let choose = |i| if stock { AddStock(i) } else { Add(i) };
@@ -305,6 +313,110 @@ impl State {
         }
         out.into()
     }
+    fn options(&self) -> El<'static> {
+        let r = &self.request;
+        let recipe = if r.mixing {
+            t().raid_mixer
+        } else {
+            t().raid_bench
+        };
+        if !self.advanced {
+            let mut active = vec![];
+            if r.allowed != STANDARD {
+                active.extend(enabled(r.allowed).map(item));
+            }
+            if r.mixing {
+                active.push(recipe);
+            }
+            if r.catapult && r.allowed & (1 << PROPANE) != 0 {
+                active.push(t().raid_catapult);
+            }
+            if self.filter != 0 {
+                active.push(t().raid_filter);
+            }
+            if active.is_empty() {
+                return space().height(0).into();
+            }
+            return text(format!("{}  ·  {}", t().raid_advanced, active.join(" · ")))
+                .color(SELECTED_TEXT)
+                .size(13)
+                .into();
+        }
+        let mut chips = vec![
+            tag(t().raid_standard, r.allowed == STANDARD, Weapons(STANDARD)),
+            tag(t().raid_all, r.allowed == ALL, Weapons(ALL)),
+        ];
+        for i in enabled(ALL) {
+            let bit = 1 << i;
+            chips.push(
+                mouse_area(
+                    button(
+                        controls![self.icon(i, 21), text(item(i)).size(13)]
+                            .height(21)
+                            .align_y(Center)
+                            .spacing(4),
+                    )
+                    .style(style(r.allowed & bit != 0))
+                    .padding([4, 8])
+                    .on_press(Msg::Raid(Weapons(r.allowed ^ bit))),
+                )
+                .on_right_press(Msg::Raid(Weapons(bit)))
+                .into(),
+            );
+        }
+        let heading = controls![
+            caption(t().raid_weapons),
+            container(note(t().raid_only))
+                .width(Fill)
+                .align_x(if rtl() {
+                    Horizontal::Left
+                } else {
+                    Horizontal::Right
+                })
+        ]
+        .spacing(SECTION_GAP)
+        .align_y(Center);
+        let mut recipes = vec![options_group(
+            caption(item(POWDER)),
+            vec![
+                tag(t().raid_bench, !r.mixing, Mixing(false)),
+                tag(t().raid_mixer, r.mixing, Mixing(true)),
+            ],
+        )];
+        if r.allowed & (1 << PROPANE) != 0 {
+            recipes.push(options_group(
+                caption(item(PROPANE)),
+                vec![
+                    tag(t().raid_hand, !r.catapult, Catapult(false)),
+                    tag(t().raid_catapult, r.catapult, Catapult(true)),
+                ],
+            ));
+        }
+        card(
+            column![options_group(heading.into(), chips), wrapped(recipes, 24)]
+                .align_x(leading())
+                .spacing(16),
+        )
+    }
+    fn filters(&self) -> El<'static> {
+        let mut chips = vec![
+            tag(t().raid_all, self.filter == 0, Filter(0)),
+            tag(
+                format!("{} + {}", item(SULFUR), item(COAL)),
+                self.filter == (3 << SULFUR),
+                Filter(3 << SULFUR),
+            ),
+        ];
+        for i in (SULFUR..N).chain(EXP..SULFUR) {
+            chips.push(tag(
+                item(i),
+                self.filter & (1 << i) != 0,
+                Filter(self.filter ^ (1 << i)),
+            ));
+        }
+        card(options_group(caption(t().raid_filter), chips))
+    }
+
     fn variant(&self, v: &Variant, first: bool) -> El<'static> {
         let b = &v.bill;
         let stock = self.request.stock.iter().any(Option::is_some);
@@ -336,7 +448,7 @@ impl State {
         let counts =
             std::array::from_fn::<_, W, _>(|i| v.allocation.iter().map(|x| x[i]).sum::<u64>());
         out = out.push(self.weapons(&counts));
-        let show = |_i: usize| true;
+        let show = |i: usize| !self.advanced || self.filter == 0 || self.filter & (1 << i) != 0;
         let mut costs = vec![];
         if stock {
             for (i, &n) in counts.iter().enumerate() {
@@ -348,7 +460,7 @@ impl State {
         for i in (SULFUR..N).chain(EXP..SULFUR) {
             if show(i)
                 && ((SULFUR..=COAL).contains(&i)
-                    || (self.advanced && b.need[i] > 0 && (i >= SULFUR)))
+                    || (self.advanced && b.need[i] > 0 && (i >= SULFUR || self.filter != 0)))
             {
                 costs.push(self.amount(i, b.need[i]));
             }
@@ -516,12 +628,18 @@ impl State {
             }
         });
         let mut main = column![inputs].align_x(leading()).spacing(SECTION_GAP);
+        if self.advanced {
+            main = main.push(self.options());
+        }
         let mut actions = vec![tag(t().raid_reset, false, Reset)];
         if self.icons.missing > 0 {
             actions.push(warn(format!("{}  {}", t().raid_absent, self.icons.missing)));
         }
         if self.advanced || self.icons.missing > 0 {
             actions.push(tag(t().raid_icons, false, ChooseFolder));
+        }
+        if !self.advanced {
+            actions.push(self.options());
         }
         main = main.push(line(actions));
         if let Some(r) = &self.report {
@@ -545,6 +663,15 @@ impl State {
                 }
                 if let Some(best) = r.plans.first() {
                     main = main.push(self.variant(best, true));
+                    if self.advanced {
+                        main = main.push(self.filters());
+                        if r.plans.len() > 1 {
+                            main = main.push(caption(t().raid_compare));
+                        }
+                        for v in r.plans.iter().skip(1) {
+                            main = main.push(self.variant(v, false));
+                        }
+                    }
                 }
             }
         } else if self.pending {

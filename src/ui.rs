@@ -311,6 +311,9 @@ impl App {
                     .into(),
             );
         }
+        if self.page == RAID_PAGE {
+            title.push(self.raid.switch());
+        }
         if self.page == 3 {
             title.push(hint(concat!("v", env!("CARGO_PKG_VERSION"))));
         } else if rtl() {

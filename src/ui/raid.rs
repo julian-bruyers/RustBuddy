@@ -15,6 +15,7 @@ pub enum Action {
     Focus(bool),
     Escape,
     Check(usize),
+    Mode(bool),
     Reset,
     Picker(bool),
     Search(String),
@@ -26,6 +27,10 @@ pub enum Action {
     Remove(usize),
     EditHp(usize),
     Hp(usize, String),
+    Weapons(u16),
+    Mixing(bool),
+    Catapult(bool),
+    Filter(u32),
     ChooseFolder,
     InitialImages(Arc<icons::Icons>),
     Images(Arc<icons::Icons>),
@@ -43,6 +48,7 @@ pub struct State {
     editing: Option<usize>,
     picker: Option<bool>, // true for inventory
     query: String,
+    filter: u32,
     check: Option<usize>,
     icons: Arc<icons::Icons>,
     loading: bool,
@@ -134,6 +140,10 @@ impl State {
                 self.check = (self.check != Some(i)).then_some(i);
                 return none;
             }
+            Mode(a) => {
+                self.advanced = a;
+                return none;
+            }
             Picker(stock) => {
                 self.picker = if self.picker == Some(stock) {
                     None
@@ -149,6 +159,10 @@ impl State {
             }
             Search(q) => {
                 self.query = q;
+                return none;
+            }
+            Filter(f) => {
+                self.filter = f;
                 return none;
             }
             InitialImages(images) => {
@@ -256,6 +270,14 @@ impl State {
                 self.request.stock[i] = number(&s, 0, 999_999_999).map(u64::from);
                 self.fields[i] = s;
             }
+            Weapons(mask) => {
+                if mask == 0 {
+                    return none;
+                }
+                self.request.allowed = mask;
+            }
+            Mixing(m) => self.request.mixing = m,
+            Catapult(c) => self.request.catapult = c,
         }
         self.cancel.store(true, Ordering::Relaxed);
         self.report = None;
