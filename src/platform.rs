@@ -1,3 +1,5 @@
+mod tray_menu;
+
 use crate::config::Key;
 use crate::i18n::t;
 use crate::installation::{CLASS, RUN, TITLE, registry_string, startup_command};
@@ -333,6 +335,103 @@ impl Game {
         self.bounds = None;
     }
 }
+unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    let event = match msg {
+        WM_MEASUREITEM | WM_DRAWITEM if unsafe { tray_menu::handle(msg, lp) } => return 1,
+        TRAY if lp as u32 == WM_LBUTTONUP => 1,
+        TRAY if lp as u32 == WM_RBUTTONUP => 2,
+        OPEN => 1,
+        WM_CLOSE | WM_ENDSESSION => 6,
+        WM_HOTKEY => 4,
+        WM_DISPLAYCHANGE => 8,
+        m if m != 0 && m == RECREATE.load(Ordering::Relaxed) => 9,
+        _ => return unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
+    };
+    EVENTS.with(|q| q.borrow_mut().push(event));
+    0
+}
+pub struct Tray(pub HWND);
+impl Tray {
+    pub fn new() -> Result<Self> {
+        unsafe {
+            let instance = GetModuleHandleW(null());
+            let cls = WNDCLASSW {
+                lpszClassName: CLASS,
+                hInstance: instance,
+                lpfnWndProc: Some(proc),
+                ..Default::default()
+            };
+            RegisterClassW(&cls);
+            RECREATE.store(
+                RegisterWindowMessageW(w!("TaskbarCreated")),
+                Ordering::Relaxed,
+            );
+            let h = CreateWindowExW(
+                WS_EX_TOOLWINDOW,
+                CLASS,
+                TITLE,
+                WS_POPUP,
+                0,
+                0,
+                0,
+                0,
+                null_mut(),
+                null_mut(),
+                instance,
+                null(),
+            );
+            ensure!(!h.is_null(), t().tray_error);
+            let obj = Self(h);
+            obj.icon(NIM_ADD)?;
+            Ok(obj)
+        }
+    }
+    pub fn icon(&self, action: u32) -> Result<()> {
+        unsafe {
+            let mut n = NOTIFYICONDATAW {
+                cbSize: size_of::<NOTIFYICONDATAW>() as _,
+                hWnd: self.0,
+                uID: 1,
+                uFlags: NIF_ICON | NIF_TIP | NIF_MESSAGE,
+                uCallbackMessage: TRAY,
+                hIcon: LoadIconW(GetModuleHandleW(null()), 1usize as _),
+                ..Default::default()
+            };
+            let tooltip = wide(&format!("RustBuddy · {}", t().settings));
+            n.szTip[..tooltip.len()].copy_from_slice(&tooltip);
+            ensure!(Shell_NotifyIconW(action, &n) != 0, t().tray_error);
+            Ok(())
+        }
+    }
+    pub fn reset_binding(&self, key: Key) -> bool {
+        unsafe {
+            UnregisterHotKey(self.0, 1);
+            key.code == 0
+                || key.code <= 6
+                || RegisterHotKey(self.0, 1, key.mods | MOD_NOREPEAT, key.code as u32) != 0
+        }
+    }
+    pub fn events(&self) -> Vec<u32> {
+        unsafe {
+            let mut m = MSG::default();
+            while PeekMessageW(&mut m, null_mut(), 0, 0, PM_REMOVE) != 0 {
+                TranslateMessage(&m);
+                DispatchMessageW(&m);
+            }
+            EVENTS.with(|q| q.take())
+        }
+    }
+}
+impl Drop for Tray {
+    fn drop(&mut self) {
+        let _ = self.icon(NIM_DELETE);
+        unsafe {
+            UnregisterHotKey(self.0, 1);
+            DestroyWindow(self.0);
+        }
+    }
+}
+
 const NOTICE_SIZE: (i32, i32) = (340, 40);
 const NOTICE_MARGIN: i32 = 20;
 
@@ -609,5 +708,25 @@ mod tests {
         }
         layer.present_notice(&game, 0.0, 2, "").unwrap();
         assert_eq!(unsafe { IsWindowVisible(layer.window) }, 0);
+    }
+
+    #[test]
+    #[ignore = "requires an interactive Windows desktop"]
+    fn windows_shell_roundtrip() {
+        let tray = Tray::new().unwrap();
+        unsafe {
+            PostMessageW(tray.0, OPEN, 0, 0);
+        }
+        assert!(tray.events().contains(&1));
+        let mut layer = Layer::default();
+        let pix = crate::art::render(&Default::default()).unwrap().0;
+        // Off-screen surface. Never change gamma or send input to another program.
+        layer.present_crosshair((-30000, -30000), 1, &pix).unwrap();
+        let style = unsafe { GetWindowLongW(layer.window, GWL_EXSTYLE) } as u32;
+        let required = WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE;
+        assert_eq!(style & required, required);
+        layer.hide();
+        assert_eq!(unsafe { IsWindowVisible(layer.window) }, 0);
+        assert!(!crate::gamma::screens().unwrap().is_empty());
     }
 }
