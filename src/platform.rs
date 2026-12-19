@@ -371,6 +371,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         TRAY if lp as u32 == WM_LBUTTONUP => 1,
         TRAY if lp as u32 == WM_RBUTTONUP => 2,
         OPEN => 1,
+        WM_ENDSESSION if wp == 0 => return 0,
         WM_CLOSE | WM_ENDSESSION => 6,
         WM_HOTKEY => 4,
         WM_DISPLAYCHANGE => 8,
@@ -698,6 +699,21 @@ impl Drop for Layer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancelled_session_keeps_tray_running() {
+        EVENTS.with(|q| q.take());
+        for (msg, wp, expected) in [
+            (WM_ENDSESSION, 0, vec![]),
+            (WM_ENDSESSION, 1, vec![6]),
+            (WM_CLOSE, 0, vec![6]),
+        ] {
+            unsafe {
+                proc(null_mut(), msg, wp, 0);
+            }
+            assert_eq!(EVENTS.with(|q| q.take()), expected);
+        }
+    }
 
     #[test]
     fn notice_stays_flush_with_the_top_and_right_edges() {
