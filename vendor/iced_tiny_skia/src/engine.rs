@@ -42,6 +42,30 @@ impl Engine {
             return;
         }
 
+        // Solid panel backgrounds can be much taller than the viewport.
+        // Paint just the visible, pixel-aligned rows, without a path or mask.
+        if let Background::Color(color) = background
+            && color.a == 1.0
+            && quad.shadow.color.a == 0.0
+            && quad.border.width == 0.0
+            && <[f32; 4]>::from(quad.border.radius) == [0.0; 4]
+            && let Some(rect) = physical_bounds.intersection(&clip_bounds)
+        {
+            let width = pixels.width() as usize;
+            let height = pixels.height() as usize;
+            let left = (rect.x.round() as usize).min(width);
+            let right = ((rect.x + rect.width).round() as usize).min(width);
+            let top = (rect.y.round() as usize).min(height);
+            let bottom = ((rect.y + rect.height).round() as usize).min(height);
+            let value = into_color(*color).premultiply().to_color_u8();
+            for row in pixels.pixels_mut()[top * width..bottom * width]
+                .chunks_exact_mut(width)
+            {
+                row[left..right].fill(value);
+            }
+            return;
+        }
+
         let clip_mask = (!physical_bounds.is_within(&clip_bounds))
             .then_some(clip_mask as &_);
 
@@ -834,27 +858,20 @@ fn rounded_box_sdf(
 }
 
 pub fn adjust_clip_mask(clip_mask: &mut tiny_skia::Mask, bounds: Rectangle) {
-    clip_mask.clear();
-
-    let path = {
-        let mut builder = tiny_skia::PathBuilder::new();
-        builder.push_rect(
-            tiny_skia::Rect::from_xywh(
-                bounds.x,
-                bounds.y,
-                bounds.width,
-                bounds.height,
-            )
-            .unwrap(),
-        );
-
-        builder.finish().unwrap()
-    };
-
-    clip_mask.fill_path(
-        &path,
-        tiny_skia::FillRule::EvenOdd,
-        false,
-        tiny_skia::Transform::default(),
-    );
+    // All clips here are axis-aligned and non-antialiased. Fill scanlines
+    // directly instead of constructing and rasterizing a path for every clip.
+    let width = clip_mask.width() as usize;
+    let height = clip_mask.height() as usize;
+    let left = (bounds.x.round() as usize).min(width);
+    let right = ((bounds.x + bounds.width).round() as usize).min(width);
+    let top = (bounds.y.round() as usize).min(height);
+    let bottom = ((bounds.y + bounds.height).round() as usize).min(height);
+    let mask = clip_mask.data_mut();
+    mask[..top * width].fill(0);
+    for row in mask[top * width..bottom * width].chunks_exact_mut(width) {
+        row[..left].fill(0);
+        row[left..right].fill(255);
+        row[right..].fill(0);
+    }
+    mask[bottom * width..].fill(0);
 }
