@@ -46,3 +46,13 @@ If the process ends unexpectedly, restart RustBuddy to process the pending recov
 Select **Language** to change the interface, tray menu and in-game notices. The default is English (UK). Arabic mirrors the layout. Preset names stay as entered. Windows controls the language of native file and colour pickers, system error details and key names. Release notes use the publisher’s original text.
 
 Enable Windows startup or in-game status notifications, and export or import a TOML file containing presets and embedded SVGs. Recovery data, logs and the Windows startup registration stay local.
+
+## Updates and removal
+
+The in-app check requires a public GitHub release. While the repository is private, sign in to [GitHub Releases](https://github.com/julian-bruyers/RustBuddy/releases) in a browser to access available packages.
+
+RustBuddy checks [julian-bruyers/RustBuddy](https://github.com/julian-bruyers/RustBuddy/releases/latest) for stable releases once a day while it is running. The installed app downloads the Windows x64 MSI, verifies its SHA-256 checksum and waits until Rust is closed. RustBuddy then closes, upgrades and starts again. Settings and the Windows startup preference are preserved.
+
+Turn off **Automatic updates** under **General** to use manual downloads. **Check now** also works with automatic updates disabled. Portable copies always use manual downloads.
+
+Uninstall RustBuddy from Windows Settings. The installer closes the app and removes its Windows startup entry. Your settings stay in `%LOCALAPPDATA%\RustBuddy`.

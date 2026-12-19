@@ -152,6 +152,7 @@ impl Popup {
         popup.add(menu, 5, labels.gamma, 0xe706, gamma, null_mut());
         popup.add(menu, 4, labels.reset, 0xe7a7, false, null_mut());
         popup.add(menu, 0, "", 0, false, null_mut());
+        popup.add(menu, 7, labels.check_updates, 0xe72c, false, null_mut());
         popup.add(menu, 10, labels.startup, 0xe768, startup, null_mut());
         popup.add(menu, QUIT, labels.quit, 0xe7e8, false, null_mut());
         if !popup.background.is_null() {
@@ -369,7 +370,7 @@ mod tests {
         for custom in [false, true] {
             let popup = Popup::new(&config, false, true, 96, custom);
             let menu = popup.menu;
-            let expected = [1, 0, 3, PRESETS, 5, 4, 0, 10, QUIT];
+            let expected = [1, 0, 3, PRESETS, 5, 4, 0, 7, 10, QUIT];
             assert_eq!(unsafe { GetMenuItemCount(menu) }, expected.len() as i32);
             for (pos, id) in expected.into_iter().enumerate() {
                 let info = item(menu, pos as u32);

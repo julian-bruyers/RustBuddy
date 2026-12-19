@@ -10,6 +10,7 @@ mod night;
 mod platform;
 mod runtime;
 mod ui;
+mod update;
 use app::App;
 
 // Iced only needs timers and short message tasks. Rendering, the Win32

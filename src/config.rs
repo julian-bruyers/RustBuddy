@@ -135,9 +135,11 @@ pub struct Config {
     pub gamma: u16,
     pub night: crate::night::Night,
     pub notifications: bool,
+    pub updates: bool,
     #[serde(default)]
     pub hotkey_version: u8,
     pub keys: [Key; 6],
+    pub skipped: String,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -151,8 +153,10 @@ impl Default for Config {
             gamma: 140,
             night: Default::default(),
             notifications: true,
+            updates: true,
             hotkey_version: HOTKEY_VERSION,
             keys: default_keys(VK_F10, VK_F9),
+            skipped: String::new(),
         }
     }
 }

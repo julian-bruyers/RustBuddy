@@ -321,6 +321,34 @@ impl App {
             _ => self.general(),
         };
         let mut main = column![title].spacing(15);
+        if let Some(r) = &self.release {
+            let note = r
+                .body
+                .as_deref()
+                .unwrap_or("")
+                .lines()
+                .take(3)
+                .collect::<Vec<_>>()
+                .join("\n");
+            main = main.push(
+                container(
+                    column![
+                        text(format!("{}  ·  {}", t().update_available, r.tag_name)).color(GREEN),
+                        text(note.chars().take(190).collect::<String>()).size(13),
+                        controls![
+                            btn(t().skip, Msg::Skip),
+                            btn(t().later, Msg::Later),
+                            btn(t().download, Msg::Download).style(button::primary)
+                        ]
+                        .spacing(10)
+                    ]
+                    .spacing(8),
+                )
+                .width(Fill)
+                .padding(12)
+                .style(surface(DARK)),
+            );
+        }
         if !self.message.is_empty() {
             main = main.push(
                 controls![
@@ -638,6 +666,15 @@ impl App {
                 btn(t().export, Msg::Export)
             ]
             .spacing(10),
+            text(t().updates).size(19).font(bold()),
+            toggle(t().auto_updates, self.c.updates, Msg::AutoUpdate),
+            button(if self.checking {
+                t().checking
+            } else {
+                t().check_now
+            })
+            .on_press_maybe((!self.checking).then_some(Msg::Check))
+            .padding(9)
         ]
         .spacing(13)
         .align_x(if rtl() {

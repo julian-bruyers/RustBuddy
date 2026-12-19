@@ -61,6 +61,7 @@ pub enum Event {
     Night(usize),
     Status(Status),
     Captured(Key),
+    Update,
     Warning(String),
     Startup(bool),
 }
@@ -278,6 +279,7 @@ fn run(
                     }
                 }
                 6 => break 'worker,
+                7 => send(Event::Update),
                 8 => {
                     next_check = now;
                 }

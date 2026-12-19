@@ -94,6 +94,15 @@ pub fn autostart() -> bool {
             .is_ok_and(|exe| value.eq_ignore_ascii_case(&startup_command(&exe.to_string_lossy())))
     })
 }
+pub fn installed() -> bool {
+    registry_string(w!("Software\\RustBuddy"), w!("InstallLocation")).is_some_and(|dir| {
+        let installed = std::path::Path::new(&dir).join("RustBuddy.exe");
+        std::env::current_exe().is_ok_and(|exe| {
+            exe.to_string_lossy()
+                .eq_ignore_ascii_case(&installed.to_string_lossy())
+        })
+    })
+}
 pub fn set_autostart(enable: bool) -> Result<()> {
     unsafe {
         if enable {
@@ -180,6 +189,27 @@ fn pid(window: HWND) -> u32 {
 fn owned_focus() -> bool {
     unsafe { pid(GetForegroundWindow()) == std::process::id() }
 }
+// The foreground tracker can miss a minimised game when RustBuddy starts.
+pub fn rust_running() -> bool {
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::*;
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE {
+            return true;
+        }
+        let mut entry = PROCESSENTRY32W {
+            dwSize: size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        let mut found = Process32FirstW(snapshot, &mut entry);
+        while found != 0 && !string(&entry.szExeFile).eq_ignore_ascii_case("RustClient.exe") {
+            found = Process32NextW(snapshot, &mut entry);
+        }
+        CloseHandle(snapshot);
+        found != 0
+    }
+}
+
 // Out-of-context events are dispatched by the tray thread's message pump.
 // The callback only wakes the pump. Game::refresh reads the current foreground
 // window after dispatch, avoiding stale handles from queued focus events.

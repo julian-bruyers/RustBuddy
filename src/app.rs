@@ -4,6 +4,7 @@ use crate::{
     config::{self, Config, Key},
     platform,
     runtime::{self, Command, Event, Status},
+    update::{self, Installer, Outcome, Release},
 };
 use anyhow::{Result, ensure};
 use iced::{Subscription, Task, widget::image, window};
@@ -138,6 +139,14 @@ pub enum Msg {
     Toggle,
     Capture(usize),
     Unbind(usize),
+    AutoUpdate(bool),
+    Check,
+    PollUpdates,
+    Checked(Result<Outcome, String>),
+    InstallerEnded(String),
+    Skip,
+    Later,
+    Download,
     Dismiss,
     Quit,
     Flush,
@@ -162,11 +171,15 @@ pub struct App {
     pub icons: Vec<image::Handle>,
     pub shapes: Vec<image::Handle>,
     pub logo: image::Handle,
+    pub release: Option<Release>,
+    pub checking: bool,
     window: Option<window::Id>,
     send: Option<runtime::Commands>,
     revision: u64,
     saved: Arc<Mutex<u64>>,
     flush_at: Option<Instant>,
+    checking_manual: bool,
+    pending: Option<Arc<Installer>>,
     pub demo: bool,
 }
 fn hex(s: &str) -> String {
@@ -180,6 +193,15 @@ pub fn background() -> Result<image::Handle> {
         0,
     )?))
 }
+// Do not block runtime shutdown while the installer waits for the tray to exit.
+async fn worker<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> Result<T> {
+    let (tx, rx) = iced::futures::channel::oneshot::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(job());
+    });
+    rx.await.map_err(|_| anyhow::anyhow!(t().cancelled))
+}
+
 impl App {
     pub fn boot() -> (Self, Task<Msg>) {
         let demo = std::env::args().any(|a| a == "--preview");
@@ -219,7 +241,12 @@ impl App {
         } else {
             Task::none()
         };
-        (app, show)
+        let check = if !demo && app.c.updates && update::due() {
+            app.check(false)
+        } else {
+            Task::none()
+        };
+        (app, Task::batch([show, check]))
     }
     fn new(c: Config, message: String, demo: bool) -> Self {
         let shape = art::Shape::parse(&c.current).expect("validated sight");
@@ -259,11 +286,15 @@ impl App {
                 32,
                 include_bytes!("../resources/icons/window.rgba").to_vec(),
             ),
+            release: None,
+            checking: false,
             window: None,
             send: None,
             revision: 0,
             saved: Arc::default(),
             flush_at: None,
+            checking_manual: false,
+            pending: None,
             demo,
         };
         app.fields();
@@ -308,10 +339,64 @@ impl App {
         if self.demo {
             return closed;
         }
+        let interval = if self.pending.is_some() { 30 } else { 3600 };
         Subscription::batch([
             closed,
             Subscription::run(runtime::events).map(Msg::Native),
+            iced::time::every(Duration::from_secs(interval)).map(|_| Msg::PollUpdates),
         ])
+    }
+    fn install_pending(&mut self) -> Result<Task<Msg>> {
+        let Some(msi) = &self.pending else {
+            return Ok(Task::none());
+        };
+        if !self.c.updates || msi.tag == self.c.skipped || !platform::installed() {
+            self.pending = None;
+            return Ok(Task::none());
+        }
+        if self.status.running || platform::rust_running() {
+            return Ok(Task::none());
+        }
+        if !self.persist() {
+            return Ok(Task::none());
+        }
+        let msi = self.pending.take().unwrap();
+        let mut child = msi.launch()?;
+        self.checking = true;
+        // The MSI requests a normal tray exit. We only see the result if it failed to do so.
+        Ok(Task::perform(
+            async move {
+                worker(move || {
+                    let result = child.wait();
+                    drop(msi);
+                    format!("msiexec: {result:?}")
+                })
+                .await
+                .unwrap_or_else(|e| e.to_string())
+            },
+            Msg::InstallerEnded,
+        ))
+    }
+    fn check(&mut self, manual: bool) -> Task<Msg> {
+        if self.checking {
+            self.checking_manual |= manual;
+            return Task::none();
+        }
+        self.checking = true;
+        self.checking_manual = manual;
+        self.pending = None;
+        self.release = None;
+        let automatic = self.c.updates && !self.demo;
+        let skipped = self.c.skipped.clone();
+        Task::perform(
+            async move {
+                let result = worker(move || update::check(automatic, &skipped))
+                    .await
+                    .and_then(|r| r);
+                Msg::Checked(result.map_err(|e| e.to_string()))
+            },
+            |m| m,
+        )
     }
     // Closing or upgrading must never let a slower, older save overwrite the latest profile.
     fn save_revision(saved: &Mutex<u64>, revision: u64, config: &Config) -> Result<()> {
@@ -472,8 +557,16 @@ impl App {
                     self.startup = v;
                     return Ok(none);
                 }
+                Event::Update => return Ok(self.check(true)),
                 Event::Status(s) => {
+                    let show = self.status.focus && !s.focus && self.release.is_some();
                     self.status = s;
+                    if self.pending.is_some() && !self.status.running {
+                        return self.install_pending();
+                    }
+                    if show {
+                        return Ok(self.open());
+                    }
                     return Ok(none);
                 }
                 Event::Warning(e) => {
@@ -667,6 +760,72 @@ impl App {
             Msg::Toggle => {
                 self.tell(Command::ToggleGamma);
                 return Ok(none);
+            }
+            Msg::AutoUpdate(v) => {
+                self.c.updates = v;
+                if !v {
+                    self.pending = None;
+                }
+            }
+            Msg::Check => return Ok(self.check(true)),
+            Msg::PollUpdates => {
+                if self.pending.is_some() {
+                    return self.install_pending();
+                }
+                if self.c.updates && update::due() {
+                    return Ok(self.check(false));
+                }
+                return Ok(none);
+            }
+            Msg::InstallerEnded(error) => {
+                self.checking = false;
+                config::log(&error);
+                self.message = format!("{} · {error}", t().update_failed);
+                return Ok(none);
+            }
+            Msg::Checked(r) => {
+                self.checking = false;
+                let manual = self.checking_manual;
+                if !manual && !self.c.updates {
+                    return Ok(none);
+                }
+                match r {
+                    Ok(Outcome::Ready(msi)) => {
+                        self.pending = Some(msi);
+                        return self.install_pending();
+                    }
+                    Ok(Outcome::Available(info)) if manual || info.tag_name != self.c.skipped => {
+                        self.release = Some(info)
+                    }
+                    Ok(Outcome::Current) if manual => self.message = t().current.into(),
+                    Err(e) => {
+                        config::log(&format!("Update: {e}"));
+                        if !manual {
+                            return Ok(none);
+                        }
+                        self.message = format!("{} · {e}", t().update_failed);
+                    }
+                    _ => return Ok(none),
+                }
+                if !self.status.focus {
+                    return Ok(self.open());
+                }
+                return Ok(none);
+            }
+            Msg::Download => {
+                if let Some(r) = self.release.take() {
+                    update::open(&r.tag_name)
+                }
+                return Ok(none);
+            }
+            Msg::Later => {
+                self.release = None;
+                return Ok(none);
+            }
+            Msg::Skip => {
+                if let Some(r) = self.release.take() {
+                    self.c.skipped = r.tag_name;
+                }
             }
         }
         if before != self.c.current {
