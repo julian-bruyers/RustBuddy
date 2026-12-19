@@ -134,6 +134,7 @@ pub struct Config {
     pub auto_hide: bool,
     pub gamma: u16,
     pub night: crate::night::Night,
+    pub raid_mixing: bool,
     pub notifications: bool,
     pub updates: bool,
     #[serde(default)]
@@ -152,6 +153,7 @@ impl Default for Config {
             auto_hide: true,
             gamma: 140,
             night: Default::default(),
+            raid_mixing: false,
             notifications: true,
             updates: true,
             hotkey_version: HOTKEY_VERSION,
@@ -361,6 +363,10 @@ mod tests {
         )?;
         assert_eq!(old.language, crate::i18n::Language::English);
         assert_eq!(old.gamma, 165);
+        assert!(!old.raid_mixing);
+        let mut mixing = old.clone();
+        mixing.raid_mixing = true;
+        assert!(Config::parse(&toml::to_string(&mixing)?)?.raid_mixing);
         assert_eq!(old.presets[0].sight.size, 44);
         let custom = Config::parse("repository = 'owner/other'\nlanguage = 'ar-SA'")?;
         assert!(!toml::to_string(&custom)?.contains("repository"));

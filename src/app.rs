@@ -109,6 +109,7 @@ pub enum Msg {
     Closed(window::Id),
     Noop,
     Page(usize),
+    Raid(crate::ui::raid::Action),
     Language(crate::i18n::Language),
     Zoom(u8),
     Shape(usize),
@@ -156,6 +157,7 @@ pub struct App {
     pub c: Config,
     pub status: Status,
     pub page: usize,
+    pub raid: crate::ui::raid::State,
     pub message: String,
     pub name: String,
     pub capture: Option<usize>,
@@ -255,6 +257,7 @@ impl App {
             "M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0",
             "M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2M6 9h.2M10 9h.2M14 9h.2M18 9h.2M6 12h.2M10 12h.2M14 12h.2M18 12h.2M8 15h8",
             "M3 6h4m4 0h10M3 12h11m4 0h3M3 18h5m4 0h9M11 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M12 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
+            "M4 2h16v20H4z M8 6h8M8 11h.2M12 11h.2M16 11h.2M8 15h.2M12 15h.2M16 15v3M8 18h.2M12 18h.2",
         ];
         let icons=paths.iter().map(|p|art::handle(&art::bitmap(&format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='{p}' stroke='#e2e4df' stroke-width='2' stroke-linecap='round' fill='none'/></svg>"),40,40,0).unwrap())).collect();
         let shapes = art::FORMS
@@ -262,6 +265,7 @@ impl App {
             .map(|svg| art::handle(&art::bitmap(svg, 44, 44, 2).unwrap()))
             .collect();
         let mut app = Self {
+            raid: crate::ui::raid::State::new(c.raid_mixing),
             night: crate::ui::night::Editor::new(&c),
             preview: shape
                 .preview(&c.current)
@@ -335,7 +339,29 @@ impl App {
         }
     }
     pub fn subscription(&self) -> Subscription<Msg> {
-        let closed = window::close_events().map(Msg::Closed);
+        let mut closed = window::close_events().map(Msg::Closed);
+        if self.page == crate::ui::RAID_PAGE {
+            use crate::ui::raid::Action;
+            use iced::keyboard::{Event as KeyEvent, Key as IcedKey, key::Named};
+            closed = Subscription::batch([
+                closed,
+                iced::event::listen_with(|event, _, _| {
+                    if let iced::Event::Keyboard(KeyEvent::KeyPressed {
+                        key: IcedKey::Named(key),
+                        modifiers,
+                        ..
+                    }) = event
+                    {
+                        match key {
+                            Named::Tab => return Some(Msg::Raid(Action::Focus(modifiers.shift()))),
+                            Named::Escape => return Some(Msg::Raid(Action::Escape)),
+                            _ => {}
+                        }
+                    }
+                    None
+                }),
+            ]);
+        }
         if self.demo {
             return closed;
         }
@@ -516,9 +542,20 @@ impl App {
                 self.message.clear();
                 self.stop_capture();
             }
+            Msg::Raid(action) => {
+                let task = self.raid.update(action);
+                if self.c.raid_mixing != self.raid.mixing() {
+                    self.c.raid_mixing = self.raid.mixing();
+                    return Ok(Task::batch([task, self.changed()]));
+                }
+                return Ok(task);
+            }
             Msg::Page(p) => {
                 self.page = p;
                 self.stop_capture();
+                if p == crate::ui::RAID_PAGE {
+                    return Ok(self.raid.open());
+                }
                 return Ok(none);
             }
             Msg::Zoom(z) => {
@@ -665,6 +702,7 @@ impl App {
                         == rfd::MessageDialogResult::Yes
                     {
                         self.c = new;
+                        self.raid = crate::ui::raid::State::new(self.c.raid_mixing);
                         self.night = crate::ui::night::Editor::new(&self.c);
                         self.c.language.activate();
                         self.fields();

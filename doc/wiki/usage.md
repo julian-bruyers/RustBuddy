@@ -41,6 +41,16 @@ Each adjustment starts from the monitor's original calibration. Night mode adds 
 
 If the process ends unexpectedly, restart RustBuddy to process the pending recovery file. Reconnect a disconnected display first. The backup is specific to the physical monitor and cannot be transferred. A conflict with another calibration tool pauses gamma. Review that tool and the current screen state before retrying Reset. Keep the backup until recovery is confirmed.
 
+## Raid planner
+
+Open **Raid planner** in settings. Start in **Simple**. There is no raid overlay. Use **Add** in either panel, search by local or English name and press Enter to select the first match. Tab and Shift+Tab move between fields. Escape closes the picker.
+
+- **Targets only** gives the craft cost from scratch. Click a suggested target or search for a different one. Type a quantity, use the plus and minus buttons or remove a row with ×.
+- **Inventory only** gives alternative targets. Seven rockets can break one stone wall **or** two garage doors. Each row starts with the entire inventory. Compare ready explosives, confirmed crafting and conditional results. Expand the last column to check unreported amounts. Select the target to plan it.
+- **Both** shows the raid loadout, remaining crafts and ingredients. Blank means unreported. Enter 0 to confirm an empty stock. Pipes can be supplied directly or made from the listed ingredients. Recipe details show these stages separately.
+
+For one stone wall and one garage door with two rockets in stock, select rockets alone. Five more rockets cost 7,000 sulfur and 9,750 charcoal at the workbench or 6,500 charcoal at the mixing table, plus other ingredients. Entering gunpowder or explosives reduces the remaining craft costs. See [Raid data and assumptions](raid.md) for estimates, exceptions and artwork.
+
 ## General
 
 Select **Language** to change the interface, tray menu and in-game notices. The default is English (UK). Arabic mirrors the layout. Preset names stay as entered. Windows controls the language of native file and colour pickers, system error details and key names. Release notes use the publisher’s original text.

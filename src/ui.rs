@@ -25,13 +25,15 @@ pub(crate) const CARD: Color = color!(0x303433);
 pub(crate) const ACCENT: Color = color!(0xf47960);
 pub(crate) const SELECTED: Color = color!(0x50322b);
 pub(crate) const SELECTED_TEXT: Color = color!(0xffb49e);
-pub const PAGE_COUNT: usize = 4;
+pub const RAID_PAGE: usize = 4;
+pub const PAGE_COUNT: usize = RAID_PAGE + 1;
 fn pages() -> [&'static str; PAGE_COUNT] {
     [
         t().crosshair,
         t().gamma,
         t().hotkeys,
         t().general,
+        t().raid_title,
     ]
 }
 
@@ -319,6 +321,7 @@ impl App {
             0 => self.crosshair(),
             1 => self.gamma_page(),
             2 => self.hotkeys(),
+            RAID_PAGE => self.raid.view(),
             _ => self.general(),
         };
         let mut main = column![title].spacing(15);
