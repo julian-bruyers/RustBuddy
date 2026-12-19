@@ -78,6 +78,10 @@ impl State {
         }
     }
     #[cfg(test)]
+    pub(crate) fn hide_test_icons(&mut self) -> Action {
+        Action::Images(std::mem::take(&mut self.icons))
+    }
+    #[cfg(test)]
     pub(crate) fn preview(&mut self, case: &str) {
         let icons = if self.icons.handles.is_empty() {
             Arc::new(icons::load(None, |_| {}))

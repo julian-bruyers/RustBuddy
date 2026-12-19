@@ -12,6 +12,322 @@ use iced_runtime::{
 };
 use resvg::tiny_skia::{IntSize, Pixmap};
 use std::{env, fs, path::PathBuf};
+
+#[test]
+#[ignore = "offscreen scrolling benchmark, use --release"]
+fn raid_scroll_benchmark() {
+    // A previous screenshot test may have left controls mirrored in Arabic.
+    crate::i18n::Language::English.activate();
+    use iced_tiny_skia::{
+        Layer,
+        graphics::{Viewport, damage},
+    };
+    use std::time::Instant;
+    let mut app = App::new(Config::default(), String::new(), true);
+    app.page = ui::RAID_PAGE;
+    let mut renderer = Renderer::new(Font::with_name("Segoe UI"), Pixels(16.0));
+    let theme = ui::theme();
+    let style = renderer::Style {
+        text_color: theme.palette().text,
+    };
+    let id = window::Id::unique();
+    let (w, h) = (1536, 1065);
+    let viewport = Viewport::with_physical_size((w, h).into(), 1.5);
+    let mut mask = resvg::tiny_skia::Mask::new(w, h).unwrap();
+    let mut pixels = Pixmap::new(w, h).unwrap();
+    let all = iced::Rectangle::with_size(viewport.logical_size());
+    for case in ["empty", "search", "inventory", "compare", "full"] {
+        let start = Instant::now();
+        app.raid.preview(case);
+        let solve = start.elapsed();
+        for icons in [true, false] {
+            let restore = (!icons).then(|| app.raid.hide_test_icons());
+            let mut previous = Vec::new();
+            let mut cache = Default::default();
+            let mut times = Vec::new();
+            let mut repaints = 0;
+            for frame in 0..26 {
+                let start = Instant::now();
+                let mut view = UserInterface::build(
+                    app.view(id),
+                    viewport.logical_size(),
+                    cache,
+                    &mut renderer,
+                );
+                let layout = start.elapsed();
+                let position = iced::Point::new(360., if case == "search" { 300. } else { 490. });
+                let cursor = mouse::Cursor::Available(position);
+                view.update(
+                    &[
+                        iced::Event::Mouse(mouse::Event::WheelScrolled {
+                            delta: mouse::ScrollDelta::Pixels {
+                                x: 0.,
+                                y: if frame % 10 < 5 { -38. } else { 38. },
+                            },
+                        }),
+                        iced::Event::Window(window::Event::RedrawRequested(
+                            iced::time::Instant::now(),
+                        )),
+                    ],
+                    cursor,
+                    &mut renderer,
+                    &mut clipboard::Null,
+                    &mut Vec::new(),
+                );
+                view.draw(&mut renderer, &theme, &style, cursor);
+                let regions = damage::group(
+                    damage::diff(
+                        &previous,
+                        renderer.layers(),
+                        |l: &Layer| vec![l.bounds],
+                        Layer::damage,
+                    ),
+                    all,
+                );
+                previous = renderer.layers().to_vec();
+                let paint = Instant::now();
+                renderer.draw(
+                    &mut pixels.as_mut(),
+                    &mut mask,
+                    &viewport,
+                    &regions,
+                    theme.palette().background,
+                );
+                if frame >= 4 {
+                    if !regions.is_empty() {
+                        repaints += 1;
+                    }
+                    times.push((start.elapsed(), layout, paint.elapsed()));
+                }
+                cache = view.into_cache();
+            }
+            if case != "empty" {
+                assert!(repaints >= 12, "{case} did not scroll");
+            }
+            if let Some(action) = restore {
+                drop(app.raid.update(action));
+            }
+            times.sort();
+            let (total, layout, paint) = times[times.len() / 2];
+            println!(
+                "{case} icons={icons} init {solve:?} median {total:?} layout {layout:?} paint {paint:?} p95 {:?}",
+                times[times.len() - 2].0
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "pixel comparison at several display scales, use --release"]
+fn preset_tabs_repaint() -> Result<()> {
+    crate::i18n::Language::English.activate();
+    use iced_tiny_skia::{
+        Layer,
+        graphics::{Viewport, damage},
+    };
+    let mut app = App::new(Config::default(), String::new(), true);
+    let mut renderer = Renderer::new(Font::with_name("Segoe UI"), Pixels(16.0));
+    let theme = ui::theme();
+    let style = renderer::Style {
+        text_color: theme.palette().text,
+    };
+    let id = window::Id::unique();
+    for (width, height, scale) in [
+        (840, 570, 1.),
+        (1024, 710, 1.),
+        (1024, 710, 1.25),
+        (1024, 710, 1.5),
+    ] {
+        let mut previous = Vec::new();
+        let mut cache = Default::default();
+        let w = (width as f32 * scale) as u32;
+        let h = (height as f32 * scale) as u32;
+        let mut mask = resvg::tiny_skia::Mask::new(w, h).unwrap();
+        let mut pixels = Pixmap::new(w, h).unwrap();
+        let viewport = Viewport::with_physical_size((w, h).into(), scale);
+        let all = iced::Rectangle::with_size(viewport.logical_size());
+        for (i, page) in [0, 1, 0, 2, 0, 3, 0, 4].into_iter().enumerate() {
+            drop(app.handle(Msg::Page(page))?);
+            let mut view =
+                UserInterface::build(app.view(id), viewport.logical_size(), cache, &mut renderer);
+            let cursor = mouse::Cursor::Unavailable;
+            view.update(
+                &[iced::Event::Window(window::Event::RedrawRequested(
+                    iced::time::Instant::now(),
+                ))],
+                cursor,
+                &mut renderer,
+                &mut clipboard::Null,
+                &mut Vec::new(),
+            );
+            view.draw(&mut renderer, &theme, &style, cursor);
+            let regions = damage::group(
+                damage::diff(
+                    &previous,
+                    renderer.layers(),
+                    |l: &Layer| vec![l.bounds],
+                    Layer::damage,
+                ),
+                all,
+            );
+            previous = renderer.layers().to_vec();
+            if i == 0 {
+                let buttons: Vec<_> = previous
+                    .iter()
+                    .flat_map(|l| &l.quads)
+                    .map(|(quad, _)| quad.bounds)
+                    .filter(|b| {
+                        b.x > width as f32 - 360. && b.y > 130. && b.y < 170. && b.height < 40.
+                    })
+                    .collect();
+                assert_eq!(buttons.len(), 4);
+                assert!(buttons.iter().all(|b| b.size() == buttons[0].size()));
+            }
+            renderer.draw(
+                &mut pixels.as_mut(),
+                &mut mask,
+                &viewport,
+                &regions,
+                theme.palette().background,
+            );
+            let mut clean = Pixmap::new(w, h).unwrap();
+            renderer.draw(
+                &mut clean.as_mut(),
+                &mut mask,
+                &viewport,
+                &[all],
+                theme.palette().background,
+            );
+            let mismatch = pixels
+                .pixels()
+                .iter()
+                .zip(clean.pixels())
+                .enumerate()
+                .filter(|(k, (a, b))| {
+                    let x = (*k as u32 % w) as f32 / scale;
+                    let y = (*k as u32 / w) as f32 / scale;
+                    x > 200. && x < width as f32 - 40. && y > 130. && y < 220. && a != b
+                })
+                .count();
+            assert_eq!(
+                mismatch, 0,
+                "Different pixels near the preset bar on tab {page} at {width} × {height}, scale {scale}"
+            );
+            cache = view.into_cache();
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn navigation_selects_once_on_press_even_when_released_elsewhere() {
+    let app = App::new(Config::default(), String::new(), true);
+    let mut renderer = Renderer::new(Font::with_name("Segoe UI"), Pixels(16.0));
+    let mut view = UserInterface::build(
+        app.navigation(),
+        (148, 500).into(),
+        Default::default(),
+        &mut renderer,
+    );
+    let mut messages = Vec::new();
+    for (page, x) in [(1, 2.), (3, 145.), (2, 27.), (ui::RAID_PAGE, 60.), (0, 70.)] {
+        let pos = iced::Point::new(x, 21. + page as f32 * 49.);
+        let away = iced::Point::new(220., 24.);
+        let mut send = |event, p| {
+            view.update(
+                &[iced::Event::Mouse(event)],
+                mouse::Cursor::Available(p),
+                &mut renderer,
+                &mut clipboard::Null,
+                &mut messages,
+            );
+            std::mem::take(&mut messages)
+        };
+        assert!(send(mouse::Event::ButtonPressed(mouse::Button::Right), pos).is_empty());
+        let pressed = send(mouse::Event::ButtonPressed(mouse::Button::Left), pos);
+        assert!(matches!(pressed.as_slice(), [Msg::Page(i)] if *i == page));
+        let release = if page % 2 == 0 { pos } else { away };
+        assert!(send(mouse::Event::CursorMoved { position: release }, release).is_empty());
+        assert!(send(mouse::Event::ButtonReleased(mouse::Button::Left), release).is_empty());
+    }
+}
+
+#[test]
+#[ignore = "manual release benchmark without a desktop"]
+fn tab_benchmark() -> Result<()> {
+    use iced_tiny_skia::{
+        Layer,
+        graphics::{Viewport, damage},
+    };
+    use std::time::Instant;
+    let mut app = App::new(Config::default(), String::new(), true);
+    let mut renderer = Renderer::new(Font::with_name("Segoe UI"), Pixels(16.0));
+    let theme = ui::theme();
+    let style = renderer::Style {
+        text_color: theme.palette().text,
+    };
+    let id = window::Id::unique();
+    let mut cache = Default::default();
+    let mut previous = Vec::new();
+    for scale in [1., 1.5, 2.] {
+        let w = (1024. * scale) as u32;
+        let h = (710. * scale) as u32;
+        let viewport = Viewport::with_physical_size((w, h).into(), scale);
+        let mut pixels = Pixmap::new(w, h).unwrap();
+        let mut mask = resvg::tiny_skia::Mask::new(w, h).unwrap();
+        let mut times = vec![Vec::new(); ui::PAGE_COUNT];
+        for i in 0..11 * ui::PAGE_COUNT {
+            let page = i % ui::PAGE_COUNT;
+            let start = Instant::now();
+            drop(app.handle(Msg::Page(page))?);
+            let mut view =
+                UserInterface::build(app.view(id), viewport.logical_size(), cache, &mut renderer);
+            let cursor = mouse::Cursor::Unavailable;
+            view.update(
+                &[iced::Event::Window(window::Event::RedrawRequested(
+                    Instant::now(),
+                ))],
+                cursor,
+                &mut renderer,
+                &mut clipboard::Null,
+                &mut Vec::new(),
+            );
+            view.draw(&mut renderer, &theme, &style, cursor);
+            // Mirror the software compositor's damage calculation on a reused surface.
+            let regions = damage::group(
+                damage::diff(
+                    &previous,
+                    renderer.layers(),
+                    |l: &Layer| vec![l.bounds],
+                    Layer::damage,
+                ),
+                iced::Rectangle::with_size(viewport.logical_size()),
+            );
+            previous = renderer.layers().to_vec();
+            let layout = start.elapsed();
+            renderer.draw(
+                &mut pixels.as_mut(),
+                &mut mask,
+                &viewport,
+                &regions,
+                theme.palette().background,
+            );
+            cache = view.into_cache();
+            if i >= ui::PAGE_COUNT {
+                times[page].push((start.elapsed(), layout));
+            }
+        }
+        for (page, mut samples) in times.into_iter().enumerate() {
+            samples.sort();
+            println!(
+                "{scale}x page {page}: median {:?} (layout {:?}), max {:?}",
+                samples[5].0, samples[5].1, samples[9].0
+            );
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn night_editor_maintains_independent_draft_and_hotkey_selection() -> Result<()> {
     use crate::ui::night::Edit;
