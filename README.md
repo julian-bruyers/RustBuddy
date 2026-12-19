@@ -47,8 +47,6 @@ task setup
 task bundle
 ```
 
-Run `task showcase` to [regenerate the preview GIF](doc/How%20to%20Build%20-%20Windows.md#preview-gif) or use **Actions → Preview GIF** on GitHub.
-
 
 ### License
 `RustBuddy` is licensed under the GNU General Public License, version 3 [(GPL-3.0-only)](LICENSE).
