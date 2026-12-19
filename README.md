@@ -29,9 +29,9 @@ RustBuddy is a Windows x64 tray utility for the game Rust. Hotkey toggle gamma c
 | <kbd>F10</kbd> | Toggle gamma correction | Rust in focus |
 | <kbd>Ctrl</kbd> + <kbd>F10</kbd> | Restore original gamma | Global |
 
-
-### Warning & Limitations
-RustBuddy uses external Windows APIs. It does not inject code into Rust or read game memory. This does not constitute approval by Facepunch, a server operator or Easy Anti-Cheat. [Facepunch describes boosting night visibility as unfair](https://rust.facepunch.com/news/lighting-the-way). Check applicable game and server rules. A display curve cannot recover missing detail in black pixels.
+> [!WARNING]
+> Warning & Limitations
+> RustBuddy uses external Windows APIs. It does not inject code into Rust or read game memory. This does not constitute approval by Facepunch, a server operator or Easy Anti-Cheat. [Facepunch describes boosting night visibility as unfair](https://rust.facepunch.com/news/lighting-the-way). Check applicable game and server rules. A display curve cannot recover missing detail in black pixels.
 
 
 ### Build
