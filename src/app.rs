@@ -15,6 +15,32 @@ use std::{
 };
 
 #[test]
+#[ignore = "manual release benchmark, no desktop or network required"]
+fn preview_benchmark() -> Result<()> {
+    let mut app = App::new(Config::default(), String::new(), true);
+    for (size, width) in [(32, 1), (256, 6)] {
+        drop(app.handle(Msg::Size(size))?);
+        drop(app.handle(Msg::Outline(width))?);
+        for action in ["opacity", "size"] {
+            let start = std::time::Instant::now();
+            for step in 0..120 {
+                let msg = match action {
+                    "opacity" => Msg::Alpha(step % 100),
+                    _ => Msg::Size(size - (step % 24)),
+                };
+                drop(app.handle(msg)?);
+                std::hint::black_box(&app.preview);
+            }
+            println!(
+                "{size}px / {width}px {action} per edit: {:?}",
+                start.elapsed() / 120
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn language_changes_apply_live_and_keep_custom_presets() -> Result<()> {
     use crate::i18n::{Language, rtl};
     let mut profile = Config::default();
@@ -47,10 +73,20 @@ pub enum Msg {
     Page(usize),
     Language(crate::i18n::Language),
     Zoom(u8),
+    Shape(usize),
+    Size(u16),
+    Stroke(u16),
+    Alpha(u16),
+    Outline(u16),
+    Color(String, bool),
+    Picker(bool),
+    Original(bool),
     Enabled(bool),
+    AutoHide(bool),
     Notes(bool),
     Startup(bool),
     Select(String),
+    ImportSvg,
     Reset,
     Toggle,
     Capture(usize),
@@ -67,12 +103,15 @@ pub struct App {
     pub message: String,
     pub capture: Option<usize>,
     pub startup: bool,
+    pub color: String,
+    pub border: String,
     pub gamma: String,
     pub zoom: u8,
     pub preview: image::Handle,
     pub backdrop: OnceCell<image::Handle>,
     pub shape: art::Shape,
     pub icons: Vec<image::Handle>,
+    pub shapes: Vec<image::Handle>,
     pub logo: image::Handle,
     window: Option<window::Id>,
     send: Option<runtime::Commands>,
@@ -80,6 +119,9 @@ pub struct App {
     saved: Arc<Mutex<u64>>,
     flush_at: Option<Instant>,
     pub demo: bool,
+}
+fn hex(s: &str) -> String {
+    s.trim().trim_start_matches('#').to_uppercase()
 }
 pub fn background() -> Result<image::Handle> {
     Ok(art::handle(&art::bitmap(
@@ -139,6 +181,10 @@ impl App {
             "M3 6h4m4 0h10M3 12h11m4 0h3M3 18h5m4 0h9M11 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M12 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
         ];
         let icons=paths.iter().map(|p|art::handle(&art::bitmap(&format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='{p}' stroke='#e2e4df' stroke-width='2' stroke-linecap='round' fill='none'/></svg>"),40,40,0).unwrap())).collect();
+        let shapes = art::FORMS
+            .iter()
+            .map(|svg| art::handle(&art::bitmap(svg, 44, 44, 2).unwrap()))
+            .collect();
         let mut app = Self {
             preview: shape
                 .preview(&c.current)
@@ -149,11 +195,14 @@ impl App {
             message,
             capture: None,
             startup: !demo && platform::autostart(),
+            color: String::new(),
+            border: String::new(),
             gamma: String::new(),
             zoom: 1,
             backdrop: OnceCell::new(),
             shape,
             icons,
+            shapes,
             logo: image::Handle::from_rgba(
                 32,
                 32,
@@ -170,6 +219,8 @@ impl App {
         app
     }
     fn fields(&mut self) {
+        self.color = self.c.current.color.clone();
+        self.border = self.c.current.border.clone();
         self.gamma = self.c.gamma.to_string();
     }
     fn open(&mut self) -> Task<Msg> {
@@ -410,7 +461,61 @@ impl App {
                     self.fields();
                 }
             }
+            Msg::ImportSvg => {
+                if let Some(p) = rfd::FileDialog::new()
+                    .add_filter("SVG", &["svg"])
+                    .pick_file()
+                {
+                    ensure!(fs::metadata(&p)?.len() <= 128 * 1024, t().svg_size);
+                    let data = fs::read_to_string(&p)?;
+                    art::validate(&data)?;
+                    self.c.current.svg = Some(data.into());
+                    self.c.current.stroke = 100;
+                    self.c.current.original = true;
+                }
+            }
+            Msg::Shape(i) => {
+                self.c.current.shape = i;
+                self.c.current.svg = None;
+                self.c.current.original = false;
+            }
+            Msg::Size(v) => self.c.current.size = v,
+            Msg::Stroke(v) => self.c.current.stroke = v,
+            Msg::Alpha(v) => {
+                self.c.current.alpha = v as u8;
+                return Ok(self.changed());
+            }
+            Msg::Outline(v) => self.c.current.outline = v,
+            Msg::Color(s, b) => {
+                let s = hex(&s);
+                if b {
+                    self.border = s.clone()
+                } else {
+                    self.color = s.clone()
+                }
+                if art::rgb(&s).is_err() {
+                    return Ok(none);
+                }
+                if b {
+                    self.c.current.border = s
+                } else {
+                    self.c.current.color = s;
+                    self.c.current.original = false
+                }
+            }
+            Msg::Picker(b) => {
+                if let Some(s) = platform::color(if b {
+                    &self.c.current.border
+                } else {
+                    &self.c.current.color
+                }) {
+                    return self.handle(Msg::Color(s, b));
+                }
+                return Ok(none);
+            }
+            Msg::Original(v) => self.c.current.original = v,
             Msg::Enabled(v) => self.c.enabled = v,
+            Msg::AutoHide(v) => self.c.auto_hide = v,
             Msg::Notes(v) => self.c.notifications = v,
             Msg::Startup(v) => {
                 if !self.demo {

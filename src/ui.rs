@@ -166,6 +166,45 @@ fn toggle(label: &str, v: bool, msg: fn(bool) -> Msg) -> El<'_> {
     .spacing(10)
     .into()
 }
+fn range<'a>(
+    name: &'a str,
+    value: u16,
+    min: u16,
+    max: u16,
+    unit: &str,
+    msg: fn(u16) -> Msg,
+) -> El<'a> {
+    column![
+        controls![
+            text(name).size(15),
+            space().width(Fill),
+            text(format!("{value} {unit}")).size(14).color(FG)
+        ],
+        slider(min..=max, value, msg)
+    ]
+    .spacing(4)
+    .into()
+}
+fn chip(hex: &str, border: bool, msg: Msg) -> El<'static> {
+    let [r, g, b] = art::rgb(hex).unwrap_or_default();
+    button(space().width(10).height(10))
+        .padding(6)
+        .on_press(msg)
+        .style(move |_, s| button::Style {
+            background: Some(Color::from_rgb8(r, g, b).into()),
+            border: iced::Border {
+                radius: 14.into(),
+                color: FG,
+                width: if border || s == button::Status::Hovered {
+                    2.
+                } else {
+                    0.
+                },
+            },
+            ..Default::default()
+        })
+        .into()
+}
 impl App {
     pub fn view(&self, _: window::Id) -> El<'_> {
         let game = if self.demo {
@@ -362,9 +401,87 @@ impl App {
         .width(Fill)
         .height(275)
         .clip(true);
+        let mut shapes = row![].spacing(6);
+        for (i, p) in self.shapes.iter().enumerate() {
+            shapes = shapes.push(
+                button(container(image(p.clone()).width(24).height(24)).center_x(Fill))
+                    .width(Fill)
+                    .padding([9, 1])
+                    .on_press(Msg::Shape(i))
+                    .style(style(s.svg.is_none() && i == s.shape)),
+            );
+        }
+        let left = column![
+            scene,
+            controls![
+                text(if s.svg.is_some() {
+                    t().custom
+                } else {
+                    art::form_names()[s.shape]
+                })
+                .color(DIM)
+                .size(14),
+                space().width(Fill),
+                btn(t().import_svg, Msg::ImportSvg)
+            ]
+            .align_y(Center),
+            shapes,
+            toggle(t().hide_menus, self.c.auto_hide, Msg::AutoHide)
+        ]
+        .width(FillPortion(11))
+        .spacing(13);
+        let mut tones = row![].spacing(8);
+        for col in ["FBF8EE", "BAFA5C", "65E8F4", "FF5E43"] {
+            tones = tones.push(chip(
+                col,
+                !s.original && s.color == col,
+                Msg::Color(col.into(), false),
+            ));
+        }
+        let mut props = column![range(t().size, s.size, 2, 256, "px", Msg::Size)].spacing(12);
+        if self.shape.stroke {
+            props = props.push(range(t().stroke, s.stroke, 10, 400, "%", Msg::Stroke));
+        } else {
+            props = props.push(hint(t().no_stroke));
+        }
+        props = props
+            .push(range(t().opacity, s.alpha as u16, 0, 100, "%", Msg::Alpha))
+            .push(toggle(t().original, s.original, Msg::Original))
+            .push(
+                controls![
+                    tones,
+                    space().width(Fill),
+                    chip(&s.color, true, Msg::Picker(false)),
+                    text_input("HEX", &self.color)
+                        .on_input(|v| Msg::Color(v, false))
+                        .size(14)
+                        .width(92)
+                ]
+                .spacing(8)
+                .align_y(Center),
+            )
+            .push(range(t().outline, s.outline, 0, 6, "px", Msg::Outline));
+        if s.outline > 0 {
+            props = props.push(
+                controls![
+                    text(t().border).size(15),
+                    space().width(Fill),
+                    chip(&s.border, true, Msg::Picker(true)),
+                    text_input("HEX", &self.border)
+                        .on_input(|v| Msg::Color(v, true))
+                        .size(14)
+                        .width(92)
+                ]
+                .spacing(8)
+                .align_y(Center),
+            );
+        }
+        if art::rgb(&self.color).is_err() || art::rgb(&self.border).is_err() {
+            props = props.push(hint(t().bad_hex));
+        }
         column![
             preset,
-            scene,
+            controls![left, props.width(FillPortion(10))].spacing(24),
         ]
         .spacing(18)
         .into()
