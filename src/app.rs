@@ -225,6 +225,7 @@ pub struct App {
     pub shapes: Vec<image::Handle>,
     pub logo: image::Handle,
     pub update_status: UpdateStatus,
+    shown_release: Option<String>,
     window: Option<window::Id>,
     send: Option<runtime::Commands>,
     revisions: runtime::Revisions,
@@ -347,6 +348,7 @@ impl App {
                 include_bytes!("../resources/icons/window.rgba").to_vec(),
             ),
             update_status: UpdateStatus::Idle,
+            shown_release: None,
             window: None,
             send: None,
             revisions: runtime::Revisions::default(),
@@ -447,6 +449,17 @@ impl App {
             Subscription::run(runtime::events).map(Msg::Native),
             iced::time::every(Duration::from_secs(interval)).map(|_| Msg::PollUpdates),
         ])
+    }
+    fn show_release_once(&mut self) -> Task<Msg> {
+        if let UpdateStatus::Available(release) = &self.update_status
+            && self.window.is_none()
+            && self.shown_release.as_ref() != Some(&release.tag_name)
+        {
+            self.shown_release = Some(release.tag_name.clone());
+            self.page = crate::ui::SETTINGS_PAGE;
+            return self.open();
+        }
+        Task::none()
     }
     fn install_pending(&mut self) -> Result<Task<Msg>> {
         let UpdateStatus::Pending(msi) = &self.update_status else {
@@ -611,6 +624,11 @@ impl App {
             }
             Msg::Closed(id) => {
                 if self.window == Some(id) {
+                    if self.page == crate::ui::SETTINGS_PAGE
+                        && let UpdateStatus::Available(release) = &self.update_status
+                    {
+                        self.shown_release = Some(release.tag_name.clone());
+                    }
                     self.window = None;
                     self.backdrop.take();
                     self.stop_capture();
@@ -726,19 +744,15 @@ impl App {
                     return Ok(Task::batch([self.open(), self.check(true)]));
                 }
                 Event::Status(s) => {
-                    let show = self.status.focus
-                        && !s.focus
-                        && self.window.is_none()
-                        && matches!(self.update_status, UpdateStatus::Available(_));
+                    let lost_focus = self.status.focus && !s.focus;
                     self.status = s;
                     if matches!(self.update_status, UpdateStatus::Pending(_))
                         && !self.status.running
                     {
                         return self.install_pending();
                     }
-                    if show {
-                        self.page = crate::ui::SETTINGS_PAGE;
-                        return Ok(self.open());
+                    if lost_focus {
+                        return Ok(self.show_release_once());
                     }
                     return Ok(none);
                 }
@@ -971,9 +985,8 @@ impl App {
                     }
                     Ok(Outcome::Available(info)) if manual || info.tag_name != self.c.skipped => {
                         self.update_status = UpdateStatus::Available(info);
-                        if !manual && !self.status.focus && self.window.is_none() {
-                            self.page = crate::ui::SETTINGS_PAGE;
-                            return Ok(self.open());
+                        if !manual && !self.status.focus {
+                            return Ok(self.show_release_once());
                         }
                     }
                     Ok(Outcome::Current) => self.update_status = UpdateStatus::Current,
@@ -1038,6 +1051,32 @@ impl App {
             self.fields();
         }
     }
+}
+
+#[test]
+fn closing_release_prompt_suppresses_reopening_until_next_version() -> Result<()> {
+    let mut app = App::new(Config::default(), String::new(), true);
+    let mut release: Release =
+        serde_json::from_str(r#"{"tag_name":"v2.0.0","draft":false,"prerelease":false}"#)?;
+    for version in ["v2.0.0", "v2.1.0"] {
+        release.tag_name = version.into();
+        app.update_status = UpdateStatus::Available(release.clone());
+        for first in [true, false] {
+            for focus in [true, false] {
+                drop(app.handle(Msg::Native(Event::Status(Status {
+                    focus,
+                    running: true,
+                    ..Default::default()
+                })))?);
+            }
+            assert_eq!(app.window.is_some(), first);
+            if let Some(id) = app.window {
+                drop(app.handle(Msg::Closed(id))?);
+            }
+        }
+        assert!(matches!(app.update_status, UpdateStatus::Available(_)));
+    }
+    Ok(())
 }
 
 #[test]
