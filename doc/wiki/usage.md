@@ -20,6 +20,27 @@ Loss of focus or mouse lock hides the sight without waiting for an image. While 
 
 This is visual detection. Hidden HUDs, custom UI scales or unavailable screen pixels may leave the sight hidden. A large opaque custom sight can cover the interaction dot. Try a sight with an open center if detection misses interactions.
 
+## Gamma and night mode
+
+Open **Gamma**, choose a preset, return to Rust and press **F10**. The correction affects the entire SDR monitor displaying Rust while the game has focus. Opening another window restores the original calibration. Returning to Rust resumes the requested setting. **Reset gamma** clears the request even when paused.
+
+| Preset | Starting point |
+| --- | --- |
+| Default | The original 140% gamma adjustment with all other controls neutral |
+| Night Vision | Moderate shadow lift and slightly less blue |
+| Deep Night | Strong separation just above black with reduced blue and protected highlights |
+| Cave | A broader lift for dark interiors with neutral RGB balance |
+
+**Gamma factor** controls the overall curve. At 100% with all other controls neutral the original curve is unchanged. Increase **Shadow boost** to lift dark tones. Raise **Shadow focus** to concentrate that lift closer to black. **Shadow contrast** increases the separation between levels 4 and 8. **Black level** lifts the floor just above zero. Pure black stays black. With **Highlight protection** at 100%, the sliders leave levels 192 through 255 unchanged. Red, green and blue adjust each channel separately. Identical pixel values always remain identical.
+
+In the **Curve editor**, drag a point vertically or use the arrows to select it and **−** and **+** to adjust one output level at a time. Both axes expand the dark range. The readout shows input → output. **RGB** edits all three channels together. **R**, **G** and **B** add independent adjustments. Points cannot cross their neighbours. Manual points can also change protected highlights. **Reset channel** clears only the selected curve edits. **Reload preset** discards all changes to the current draft.
+
+Changes update the graph immediately and persist as a draft marked with an asterisk. Enter a name and choose **Save As** to keep a separate snapshot. **Save** updates a personal preset. Switching presets replaces the draft. Assign **Next gamma preset** and **Previous gamma preset** under **Hotkeys** to cycle during play. Both are initially unbound. Switching while gamma is off only selects the profile.
+
+Each adjustment starts from the monitor's original calibration. Night mode adds no frame capture or per-frame filter. The display ramp is written on activation, changes to the active correction and restoration. Driver support varies.
+
+If the process ends unexpectedly, restart RustBuddy to process the pending recovery file. Reconnect a disconnected display first. The backup is specific to the physical monitor and cannot be transferred. A conflict with another calibration tool pauses gamma. Review that tool and the current screen state before retrying Reset. Keep the backup until recovery is confirmed.
+
 ## General
 
 Select **Language** to change the interface, tray menu and in-game notices. The default is English (UK). Arabic mirrors the layout. Preset names stay as entered. Windows controls the language of native file and colour pickers, system error details and key names. Release notes use the publisher’s original text.

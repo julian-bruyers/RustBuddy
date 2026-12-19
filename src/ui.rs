@@ -46,6 +46,7 @@ macro_rules! controls {
     ($($item:expr),+ $(,)?) => { flow([$($item.into()),+]) };
 }
 
+pub mod night;
 
 pub fn theme() -> Theme {
     static THEME: std::sync::LazyLock<Theme> = std::sync::LazyLock::new(|| {
@@ -589,7 +590,7 @@ impl App {
         if let Some(e) = &s.error {
             ui = ui.push(text(e).color(ACCENT));
         }
-        ui.into()
+        ui.push(self.night.view(&self.c, &self.gamma)).into()
     }
     fn hotkeys(&self) -> El<'_> {
         let mut rows = column![hint(t().assign)].spacing(14);

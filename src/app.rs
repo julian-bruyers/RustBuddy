@@ -131,6 +131,9 @@ pub enum Msg {
     ImportSvg,
     Import,
     Export,
+    Gamma(u16),
+    GammaInput(String),
+    Night(crate::ui::night::Edit),
     Reset,
     Toggle,
     Capture(usize),
@@ -151,6 +154,7 @@ pub struct App {
     pub color: String,
     pub border: String,
     pub gamma: String,
+    pub night: crate::ui::night::Editor,
     pub zoom: u8,
     pub preview: image::Handle,
     pub backdrop: OnceCell<image::Handle>,
@@ -231,6 +235,7 @@ impl App {
             .map(|svg| art::handle(&art::bitmap(svg, 44, 44, 2).unwrap()))
             .collect();
         let mut app = Self {
+            night: crate::ui::night::Editor::new(&c),
             preview: shape
                 .preview(&c.current)
                 .expect("validated sight dimensions"),
@@ -458,7 +463,8 @@ impl App {
                 Event::Night(index) => {
                     // The worker has already applied this selection. Echoing it back
                     // could roll back a newer hotkey press and reprogram the display.
-                    self.c.choose_night(index);
+                    self.night
+                        .update(&mut self.c, crate::ui::night::Edit::Select(index))?;
                     self.gamma = self.c.gamma.to_string();
                     return Ok(self.schedule_save());
                 }
@@ -566,6 +572,7 @@ impl App {
                         == rfd::MessageDialogResult::Yes
                     {
                         self.c = new;
+                        self.night = crate::ui::night::Editor::new(&self.c);
                         self.c.language.activate();
                         self.fields();
                         self.message = t().imported.into();
@@ -632,6 +639,26 @@ impl App {
                 }
                 self.startup = v;
                 return Ok(none);
+            }
+            Msg::Night(edit) => {
+                if !self.night.update(&mut self.c, edit)? {
+                    return Ok(none);
+                }
+                self.gamma = self.c.gamma.to_string();
+            }
+            Msg::Gamma(v) => {
+                self.c.gamma = v;
+                self.gamma = v.to_string()
+            }
+            Msg::GammaInput(v) => {
+                self.gamma = v;
+                let Ok(g) = self.gamma.parse() else {
+                    return Ok(none);
+                };
+                if !(100..=250).contains(&g) {
+                    return Ok(none);
+                }
+                self.c.gamma = g;
             }
             Msg::Reset => {
                 self.tell(Command::Reset);
