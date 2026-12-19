@@ -19,3 +19,9 @@ Automatic detection reads one region at a time. At 1080p it checks an 18 × 18 s
 Loss of focus or mouse lock hides the sight without waiting for an image. While the map is detected or the belt is missing, only the blocking region is checked every 200 ms. The worker stops sampling when the sight is disabled or Rust loses focus or mouse lock. Images stay in memory and are never saved or uploaded. Rust keeps control of the mouse.
 
 This is visual detection. Hidden HUDs, custom UI scales or unavailable screen pixels may leave the sight hidden. A large opaque custom sight can cover the interaction dot. Try a sight with an open center if detection misses interactions.
+
+## General
+
+Select **Language** to change the interface, tray menu and in-game notices. The default is English (UK). Arabic mirrors the layout. Preset names stay as entered. Windows controls the language of native file and colour pickers, system error details and key names. Release notes use the publisher’s original text.
+
+Enable Windows startup or in-game status notifications, and export or import a TOML file containing presets and embedded SVGs. Recovery data, logs and the Windows startup registration stay local.

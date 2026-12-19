@@ -13,6 +13,7 @@ Record the build, Rust version, GPU driver, output, scaling, observed result and
 - [ ] With **Gameplay only** enabled, check the main menu, server browser, inventory, loot, crafting, map, death screen and Escape menu. Check the map with the hotbar visible. Aim at a door and away again. Compare the default sight and Classic at 20 px. Manual off must survive each transition.
 - [ ] Compare frame times with **Gameplay only** enabled and disabled under the same conditions. Verify that focus loss and releasing the cursor hide the sight, and that switching monitors and changing resolution discard old results.
 - [ ] Verify keyboard, modified keys, Mouse 4 and Mouse 5. Hold each toggle and check for a single transition.
+- [ ] Save green, change to red, restart, reload green, save a red copy and export. Import on a second profile with the original SVG unavailable. Confirm invalid imports leave the selection intact.
 
 ## HUD reference images
 

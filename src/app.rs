@@ -129,6 +129,8 @@ pub enum Msg {
     Rename,
     Delete,
     ImportSvg,
+    Import,
+    Export,
     Reset,
     Toggle,
     Capture(usize),
@@ -549,6 +551,37 @@ impl App {
                     self.c.current.stroke = 100;
                     self.c.current.original = true;
                 }
+            }
+            Msg::Import => {
+                if let Some(p) = rfd::FileDialog::new()
+                    .add_filter("RustBuddy", &["toml"])
+                    .pick_file()
+                {
+                    let new = Config::load(&p)?;
+                    if rfd::MessageDialog::new()
+                        .set_title(t().import_title)
+                        .set_description(t().confirm_import)
+                        .set_buttons(rfd::MessageButtons::YesNo)
+                        .show()
+                        == rfd::MessageDialogResult::Yes
+                    {
+                        self.c = new;
+                        self.c.language.activate();
+                        self.fields();
+                        self.message = t().imported.into();
+                    }
+                }
+            }
+            Msg::Export => {
+                if let Some(p) = rfd::FileDialog::new()
+                    .set_file_name("rustbuddy.toml")
+                    .add_filter("RustBuddy", &["toml"])
+                    .save_file()
+                {
+                    self.c.write(&p)?;
+                    self.message = t().exported.into();
+                }
+                return Ok(none);
             }
             Msg::Shape(i) => {
                 self.c.current.shape = i;

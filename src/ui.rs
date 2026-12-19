@@ -632,6 +632,11 @@ impl App {
             language,
             toggle(t().startup, self.startup, Msg::Startup),
             toggle(t().notify, self.c.notifications, Msg::Notes),
+            controls![
+                btn(t().import_settings, Msg::Import),
+                btn(t().export, Msg::Export)
+            ]
+            .spacing(10),
         ]
         .spacing(13)
         .align_x(if rtl() {
