@@ -1,63 +1,70 @@
 name: Release
+
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
-  workflow_dispatch:
-    inputs:
-      version:
-        description: 'Existing Cargo version as vX.Y.Z (dry run only)'
-        required: true
-        type: string
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
-  validate:
+  build:
+    name: Check and package Windows AMD64
+    if: github.ref_type == 'tag' && github.event.created && !github.event.deleted
     runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      DOTNET_ROLL_FORWARD: Major
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup show active-toolchain
       - name: Match release tag to Cargo
-        env:
-          TAG: ${{ inputs.version || github.ref_name }}
-        run: cargo xtask check-tag "$env:TAG"
-  checks:
-    needs: validate
-    uses: ./.github/workflows/ci.yml
-  package:
-    needs: checks
-    runs-on: windows-2025
-    steps:
-      - uses: actions/checkout@v4
+        run: cargo xtask check-tag "$env:GITHUB_REF_NAME"
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Lint
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked --workspace
       - name: Install WiX
-        run: dotnet tool install --tool-path "$env:RUNNER_TEMP/rb-wix" wix --version 5.0.2
-      - name: Build and package
         run: |
-          $env:PATH = "$env:RUNNER_TEMP/rb-wix;$env:PATH"
-          cargo xtask bundle
+          $wixDir = Join-Path $env:RUNNER_TEMP 'rb-wix'
+          dotnet tool install wix --tool-path $wixDir --version 5.0.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $wixDir >> $env:GITHUB_PATH
+      - name: Build, smoke-test and package
+        run: cargo xtask bundle
       - name: Verify checksums, upgrade and removal
-        run: |
-          $env:PATH = "$env:RUNNER_TEMP/rb-wix;$env:PATH"
-          ./scripts/test-package.ps1 -Install
-      - uses: actions/upload-artifact@v4
+        run: ./scripts/test-package.ps1 -Install
+      - uses: actions/upload-artifact@v7
         with:
           name: rustbuddy-windows-amd64
           if-no-files-found: error
+          overwrite: true
           path: |
             dist/*.exe
             dist/*.msi
             dist/checksum.json
+
   publish:
-    if: github.event_name == 'push' && github.event.created
-    needs: package
+    name: Publish GitHub Release
+    needs: build
     runs-on: windows-2025
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: rustbuddy-windows-amd64
           path: dist
