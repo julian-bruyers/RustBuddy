@@ -1,5 +1,7 @@
 //! Positive gameplay detection. All coordinates refer to physical client pixels.
 mod capture;
+#[cfg(test)]
+mod tests;
 
 use capture::{Probe, Sampler};
 use resvg::tiny_skia::Pixmap;
