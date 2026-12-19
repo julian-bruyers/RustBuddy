@@ -1,6 +1,6 @@
 param([switch]$Install)
 $ErrorActionPreference = 'Stop'
-$dist = Join-Path $PSScriptRoot '../dist'
+$dist = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../dist')).ProviderPath
 $files = @(Get-Content -LiteralPath (Join-Path $dist 'checksum.json') -Raw | ConvertFrom-Json)
 if ($files.Count -ne 2) { throw 'Expected exactly two checksums' }
 foreach ($ext in 'exe','msi') {
@@ -8,6 +8,7 @@ foreach ($ext in 'exe','msi') {
     if ($record.Count -ne 1) { throw "Invalid $ext entry" }
     $path = Join-Path $dist $record[0].name
     if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $record[0].sha256) { throw "Invalid checksum for $path" }
+    if ($ext -eq 'msi') { $installer = $record[0] }
     Write-Output "Verified $path"
 }
 if (!$Install) { return }
@@ -25,15 +26,26 @@ if ((Test-Path $settings) -or (Test-RustBuddyStartup)) {
     throw 'Expected a clean RustBuddy profile'
 }
 function Invoke-RustBuddyInstaller([string]$Mode, [string]$Package, [string]$Options) {
-    $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList "$Mode `"$Package`" /qn /norestart $Options" -WindowStyle Hidden -PassThru
-    if (!$p.WaitForExit(120000)) { throw "MSI $Mode timed out" }
-    if ($p.ExitCode -ne 0) { throw "MSI $Mode failed ($($p.ExitCode))" }
+    $file = Get-Item -LiteralPath $Package
+    $log = Join-Path $env:RUNNER_TEMP "$($file.BaseName)-$($Mode.TrimStart('/')).log"
+    Write-Host "MSI $Mode $($file.FullName) ($($file.Length) bytes)"
+    $arguments = "$Mode `"$($file.FullName)`" /qn /norestart /L*v `"$log`" $Options"
+    $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList $arguments -WindowStyle Hidden -PassThru
+    if (!$p.WaitForExit(120000)) { throw "MSI $Mode $Package timed out" }
+    if ($p.ExitCode -ne 0) {
+        if (Test-Path -LiteralPath $log) {
+            Select-String -LiteralPath $log -Pattern 'Return value 3|Error [0-9]+|MainEngineThread|cannot open' -Context 3,1
+        }
+        throw "MSI $Mode $Package failed ($($p.ExitCode))"
+    }
 }
 function Wait-RustBuddyTray {
     foreach ($attempt in 1..100) {
         Start-Sleep -Milliseconds 100
         $process = Get-Process -Name RustBuddy -ErrorAction SilentlyContinue
         if ($process -and $process.Path -eq $app -and [PackageTest]::FindWindow('RustBuddy.Tray.1','RustBuddy') -ne 0) {
+            # Keep the process handle open so ExitCode survives the upgrade.
+            $null = $process.Handle
             return $process
         }
     }
@@ -49,6 +61,11 @@ public static class PackageTest {
 '@
 # Give the same payload an older MSI version to exercise a real major upgrade.
 $previous = Join-Path $env:RUNNER_TEMP 'rustbuddy-previous.msi'
+$upgrade = Join-Path $env:RUNNER_TEMP $installer.name
+Copy-Item -LiteralPath (Join-Path $dist $installer.name) -Destination $upgrade
+if ((Get-FileHash -LiteralPath $upgrade -Algorithm SHA256).Hash -ne $installer.sha256) {
+    throw 'Staged upgrade differs from the release MSI'
+}
 $release = 'target/x86_64-pc-windows-msvc/release'
 wix build resources/windows/RustBuddy.wxs -arch x64 -d Version=0.0.1 -d "AppFile=$release/rustbuddy.exe" -d "Maintenance=$release/maintenance.exe" -pdbtype none -out $previous
 if ($LASTEXITCODE -ne 0) { throw 'Failed to build previous MSI' }
@@ -71,8 +88,8 @@ try {
     } else {
         Write-Warning 'No Explorer shell. Testing MSI upgrade and removal without a running tray.'
     }
-    Invoke-RustBuddyInstaller '/i' $path $options
-    $installed = $path
+    Invoke-RustBuddyInstaller '/i' $upgrade $options
+    $installed = $upgrade
     if ($hasTray) {
         if (!$first.WaitForExit(5000) -or $first.ExitCode -ne 0) { throw 'Upgrade failed to close the app' }
         $second = Wait-RustBuddyTray
