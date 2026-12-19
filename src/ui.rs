@@ -1,6 +1,6 @@
 use crate::i18n::t;
 use crate::{
-    app::{App, Msg, SCENE_SIZE},
+    app::{App, Msg, SCENE_SIZE, UpdateStatus},
     art,
     config::{Key, actions},
     i18n::{Language, rtl},
@@ -54,6 +54,7 @@ macro_rules! controls {
 
 pub mod night;
 pub mod raid;
+mod updates;
 
 pub fn theme() -> Theme {
     static THEME: std::sync::LazyLock<Theme> = std::sync::LazyLock::new(|| {
@@ -352,34 +353,6 @@ impl App {
         }
         let title = Row::with_children(title).align_y(Center).spacing(16);
         let mut main = column![title].spacing(15);
-        if let Some(r) = &self.release {
-            let note = r
-                .body
-                .as_deref()
-                .unwrap_or("")
-                .lines()
-                .take(3)
-                .collect::<Vec<_>>()
-                .join("\n");
-            main = main.push(
-                container(
-                    column![
-                        text(format!("{}  ·  {}", t().update_available, r.tag_name)).color(GREEN),
-                        text(note.chars().take(190).collect::<String>()).size(13),
-                        controls![
-                            btn(t().skip, Msg::Skip),
-                            btn(t().later, Msg::Later),
-                            btn(t().download, Msg::Download).style(button::primary)
-                        ]
-                        .spacing(10)
-                    ]
-                    .spacing(8),
-                )
-                .width(Fill)
-                .padding(12)
-                .style(surface(DARK)),
-            );
-        }
         if !self.message.is_empty() {
             main = main.push(
                 controls![
@@ -397,7 +370,7 @@ impl App {
             }
             RAID_PAGE => Self::scroll_panel(self.raid.view()),
             HOTKEYS_PAGE => Self::scroll_panel(self.hotkeys()),
-            _ => Self::scroll_panel(self.general()),
+            _ => Self::scroll_panel(self.settings()),
         })
     }
     fn scroll_panel(content: El<'_>) -> El<'_> {
@@ -701,7 +674,7 @@ impl App {
         }
         rows.into()
     }
-    fn general(&self) -> El<'_> {
+    fn settings(&self) -> El<'_> {
         let language = controls![
             text(t().language),
             space().width(Fill),
@@ -725,13 +698,7 @@ impl App {
             .spacing(10),
             text(t().updates).size(19).font(bold()),
             toggle(t().auto_updates, self.c.updates, Msg::AutoUpdate),
-            button(if self.checking {
-                t().checking
-            } else {
-                t().check_now
-            })
-            .on_press_maybe((!self.checking).then_some(Msg::Check))
-            .padding(9)
+            updates::view(&self.update_status)
         ]
         .spacing(13)
         .align_x(if rtl() {

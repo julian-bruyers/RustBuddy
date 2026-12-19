@@ -19,6 +19,42 @@ use std::{
 mod showcase;
 
 #[test]
+fn update_results_stay_on_settings_after_switching_tabs() -> Result<()> {
+    let mut app = App::new(Config::default(), String::from("Other message"), true);
+    let release =
+        serde_json::from_str(r#"{"tag_name":"v2.0.0","draft":false,"prerelease":false}"#)?;
+    for result in [
+        Ok(Outcome::Current),
+        Err("Offline".into()),
+        Ok(Outcome::Available(release)),
+    ] {
+        drop(app.handle(Msg::Page(crate::ui::SETTINGS_PAGE))?);
+        // Drop the network task and deliver its result after leaving the tab.
+        drop(app.handle(Msg::Check)?);
+        assert!(matches!(
+            app.update_status,
+            UpdateStatus::Checking { manual: true }
+        ));
+        drop(app.handle(Msg::Page(1))?);
+        drop(app.handle(Msg::Checked(result.clone()))?);
+        assert_eq!(app.page, 1);
+        assert!(app.window.is_none());
+        assert_eq!(app.message, "Other message");
+        match (&app.update_status, result) {
+            (UpdateStatus::Current, Ok(Outcome::Current)) => {}
+            (UpdateStatus::Failed(e), Err(error)) => assert_eq!(*e, error),
+            (UpdateStatus::Available(r), Ok(Outcome::Available(info))) => {
+                assert_eq!(r.tag_name, info.tag_name)
+            }
+            _ => panic!("missing update feedback"),
+        }
+    }
+    drop(app.handle(Msg::Later)?);
+    assert!(matches!(app.update_status, UpdateStatus::Idle));
+    Ok(())
+}
+
+#[test]
 fn saving_presets_only_shows_errors() -> Result<()> {
     let mut app = App::new(Config::default(), String::new(), true);
     drop(app.handle(Msg::Name("Frost".into()))?);
@@ -157,6 +193,16 @@ pub enum Msg {
     Flush,
     SaveFailed(String),
 }
+pub enum UpdateStatus {
+    Idle,
+    Checking { manual: bool },
+    Current,
+    Available(Release),
+    Pending(Arc<Installer>),
+    Installing,
+    Failed(String),
+}
+
 pub struct App {
     pub c: Config,
     pub status: Status,
@@ -177,15 +223,12 @@ pub struct App {
     pub icons: Vec<image::Handle>,
     pub shapes: Vec<image::Handle>,
     pub logo: image::Handle,
-    pub release: Option<Release>,
-    pub checking: bool,
+    pub update_status: UpdateStatus,
     window: Option<window::Id>,
     send: Option<runtime::Commands>,
     revision: u64,
     saved: Arc<Mutex<u64>>,
     flush_at: Option<Instant>,
-    checking_manual: bool,
-    pending: Option<Arc<Installer>>,
     pub demo: bool,
 }
 fn hex(s: &str) -> String {
@@ -301,15 +344,12 @@ impl App {
                 32,
                 include_bytes!("../resources/icons/window.rgba").to_vec(),
             ),
-            release: None,
-            checking: false,
+            update_status: UpdateStatus::Idle,
             window: None,
             send: None,
             revision: 0,
             saved: Arc::default(),
             flush_at: None,
-            checking_manual: false,
-            pending: None,
             demo,
         };
         app.fields();
@@ -385,7 +425,11 @@ impl App {
         if self.demo {
             return closed;
         }
-        let interval = if self.pending.is_some() { 30 } else { 3600 };
+        let interval = if matches!(self.update_status, UpdateStatus::Pending(_)) {
+            30
+        } else {
+            3600
+        };
         Subscription::batch([
             closed,
             Subscription::run(runtime::events).map(Msg::Native),
@@ -393,22 +437,25 @@ impl App {
         ])
     }
     fn install_pending(&mut self) -> Result<Task<Msg>> {
-        let Some(msi) = &self.pending else {
+        let UpdateStatus::Pending(msi) = &self.update_status else {
             return Ok(Task::none());
         };
         if !self.c.updates || msi.tag == self.c.skipped || !platform::installed() {
-            self.pending = None;
+            self.update_status = UpdateStatus::Idle;
             return Ok(Task::none());
         }
         if self.status.running || platform::rust_running() {
             return Ok(Task::none());
         }
+        let msi = Arc::clone(msi);
         if !self.persist() {
             return Ok(Task::none());
         }
-        let msi = self.pending.take().unwrap();
-        let mut child = msi.launch()?;
-        self.checking = true;
+        let mut child = match msi.launch() {
+            Ok(child) => child,
+            Err(error) => return self.handle(Msg::InstallerEnded(error.to_string())),
+        };
+        self.update_status = UpdateStatus::Installing;
         // The MSI requests a normal tray exit. We only see the result if it failed to do so.
         Ok(Task::perform(
             async move {
@@ -424,21 +471,28 @@ impl App {
         ))
     }
     fn check(&mut self, manual: bool) -> Task<Msg> {
-        if self.checking {
-            self.checking_manual |= manual;
+        if let UpdateStatus::Checking { manual: requested } = &mut self.update_status {
+            *requested |= manual;
             return Task::none();
         }
-        self.checking = true;
-        self.checking_manual = manual;
-        self.pending = None;
-        self.release = None;
+        if matches!(self.update_status, UpdateStatus::Installing) {
+            return Task::none();
+        }
+        self.update_status = UpdateStatus::Checking { manual };
         let automatic = self.c.updates && !self.demo;
         let skipped = self.c.skipped.clone();
         Task::perform(
             async move {
+                let started = Instant::now();
                 let result = worker(move || update::check(automatic, &skipped))
                     .await
                     .and_then(|r| r);
+                // Keep the arrows visible even for an immediate response.
+                if manual
+                    && let Some(wait) = Duration::from_millis(450).checked_sub(started.elapsed())
+                {
+                    tokio::time::sleep(wait).await;
+                }
                 Msg::Checked(result.map_err(|e| e.to_string()))
             },
             |m| m,
@@ -626,14 +680,24 @@ impl App {
                     self.startup = v;
                     return Ok(none);
                 }
-                Event::Update => return Ok(self.check(true)),
+                Event::Update => {
+                    self.stop_capture();
+                    self.page = crate::ui::SETTINGS_PAGE;
+                    return Ok(Task::batch([self.open(), self.check(true)]));
+                }
                 Event::Status(s) => {
-                    let show = self.status.focus && !s.focus && self.release.is_some();
+                    let show = self.status.focus
+                        && !s.focus
+                        && self.window.is_none()
+                        && matches!(self.update_status, UpdateStatus::Available(_));
                     self.status = s;
-                    if self.pending.is_some() && !self.status.running {
+                    if matches!(self.update_status, UpdateStatus::Pending(_))
+                        && !self.status.running
+                    {
                         return self.install_pending();
                     }
                     if show {
+                        self.page = crate::ui::SETTINGS_PAGE;
                         return Ok(self.open());
                     }
                     return Ok(none);
@@ -833,13 +897,13 @@ impl App {
             }
             Msg::AutoUpdate(v) => {
                 self.c.updates = v;
-                if !v {
-                    self.pending = None;
+                if !v && matches!(self.update_status, UpdateStatus::Pending(_)) {
+                    self.update_status = UpdateStatus::Idle;
                 }
             }
             Msg::Check => return Ok(self.check(true)),
             Msg::PollUpdates => {
-                if self.pending.is_some() {
+                if matches!(self.update_status, UpdateStatus::Pending(_)) {
                     return self.install_pending();
                 }
                 if self.c.updates && update::due() {
@@ -848,53 +912,58 @@ impl App {
                 return Ok(none);
             }
             Msg::InstallerEnded(error) => {
-                self.checking = false;
                 config::log(&error);
-                self.message = format!("{} · {error}", t().update_failed);
+                self.update_status = UpdateStatus::Failed(error);
                 return Ok(none);
             }
             Msg::Checked(r) => {
-                self.checking = false;
-                let manual = self.checking_manual;
+                let UpdateStatus::Checking { manual } = self.update_status else {
+                    return Ok(none);
+                };
+                self.update_status = UpdateStatus::Idle;
                 if !manual && !self.c.updates {
                     return Ok(none);
                 }
                 match r {
                     Ok(Outcome::Ready(msi)) => {
-                        self.pending = Some(msi);
+                        self.update_status = UpdateStatus::Pending(msi);
                         return self.install_pending();
                     }
                     Ok(Outcome::Available(info)) if manual || info.tag_name != self.c.skipped => {
-                        self.release = Some(info)
-                    }
-                    Ok(Outcome::Current) if manual => self.message = t().current.into(),
-                    Err(e) => {
-                        config::log(&format!("Update: {e}"));
-                        if !manual {
-                            return Ok(none);
+                        self.update_status = UpdateStatus::Available(info);
+                        if !manual && !self.status.focus && self.window.is_none() {
+                            self.page = crate::ui::SETTINGS_PAGE;
+                            return Ok(self.open());
                         }
-                        self.message = format!("{} · {e}", t().update_failed);
+                    }
+                    Ok(Outcome::Current) => self.update_status = UpdateStatus::Current,
+                    Err(e) => {
+                        if !self.demo {
+                            config::log(&format!("Update: {e}"));
+                        }
+                        self.update_status = UpdateStatus::Failed(e);
                     }
                     _ => return Ok(none),
-                }
-                if !self.status.focus {
-                    return Ok(self.open());
                 }
                 return Ok(none);
             }
             Msg::Download => {
-                if let Some(r) = self.release.take() {
-                    update::open(&r.tag_name)
+                if let UpdateStatus::Available(r) = &self.update_status {
+                    update::open(&r.tag_name);
+                    self.update_status = UpdateStatus::Idle;
                 }
                 return Ok(none);
             }
             Msg::Later => {
-                self.release = None;
+                if matches!(self.update_status, UpdateStatus::Available(_)) {
+                    self.update_status = UpdateStatus::Idle;
+                }
                 return Ok(none);
             }
             Msg::Skip => {
-                if let Some(r) = self.release.take() {
-                    self.c.skipped = r.tag_name;
+                if let UpdateStatus::Available(r) = &self.update_status {
+                    self.c.skipped.clone_from(&r.tag_name);
+                    self.update_status = UpdateStatus::Idle;
                 }
             }
         }

@@ -230,6 +230,115 @@ fn preset_tabs_repaint() -> Result<()> {
 }
 
 #[test]
+#[ignore = "offscreen pixel comparison across update states and tabs"]
+fn update_feedback_repaint() -> Result<()> {
+    use super::UpdateStatus;
+    use iced_tiny_skia::{
+        Layer,
+        graphics::{Viewport, damage},
+    };
+    use std::time::Duration;
+
+    let config = Config {
+        language: crate::i18n::Language::German,
+        ..Default::default()
+    };
+    config.language.activate();
+    let mut app = App::new(config, String::new(), true);
+    let mut renderer = Renderer::new(Font::with_name("Segoe UI"), Pixels(16.0));
+    let theme = ui::theme();
+    let style = renderer::Style {
+        text_color: theme.palette().text,
+    };
+    let id = window::Id::unique();
+    let start = iced::time::Instant::now();
+    for scale in [1., 1.25, 1.5] {
+        let w = (840. * scale) as u32;
+        let h = (570. * scale) as u32;
+        let viewport = Viewport::with_physical_size((w, h).into(), scale);
+        let all = iced::Rectangle::with_size(viewport.logical_size());
+        let mut pixels = Pixmap::new(w, h).unwrap();
+        let mut mask = resvg::tiny_skia::Mask::new(w, h).unwrap();
+        let mut previous = Vec::new();
+        let mut cache = Default::default();
+        let mut render = |app: &App, ms| {
+            let mut view = UserInterface::build(
+                app.view(id),
+                viewport.logical_size(),
+                std::mem::take(&mut cache),
+                &mut renderer,
+            );
+            let cursor = mouse::Cursor::Unavailable;
+            view.update(
+                &[iced::Event::Window(window::Event::RedrawRequested(
+                    start + Duration::from_millis(ms),
+                ))],
+                cursor,
+                &mut renderer,
+                &mut clipboard::Null,
+                &mut Vec::new(),
+            );
+            view.draw(&mut renderer, &theme, &style, cursor);
+            let regions = damage::group(
+                damage::diff(
+                    &previous,
+                    renderer.layers(),
+                    |l: &Layer| vec![l.bounds],
+                    Layer::damage,
+                ),
+                all,
+            );
+            previous = renderer.layers().to_vec();
+            renderer.draw(
+                &mut pixels.as_mut(),
+                &mut mask,
+                &viewport,
+                &regions,
+                theme.palette().background,
+            );
+            cache = view.into_cache();
+            pixels.clone()
+        };
+        for page in (0..ui::PAGE_COUNT).filter(|&page| page != ui::SETTINGS_PAGE) {
+            app.update_status = UpdateStatus::Idle;
+            app.page = page;
+            let clean = render(&app, 0);
+            app.page = ui::SETTINGS_PAGE;
+            let idle = render(&app, 1);
+            app.update_status = UpdateStatus::Checking { manual: true };
+            let first = render(&app, 10);
+            let next = render(&app, 125);
+            assert!(first.data() != next.data(), "arrows must rotate");
+            app.update_status = UpdateStatus::Current;
+            let done = render(&app, 500);
+            assert!(idle.data() != done.data());
+            app.update_status = UpdateStatus::Failed("Offline".into());
+            let failed = render(&app, 600);
+            app.update_status = UpdateStatus::Available(serde_json::from_str(
+                r#"{"tag_name":"v2.0.0","draft":false,"prerelease":false,"body":"Release notes"}"#,
+            )?);
+            let available = render(&app, 700);
+            // Everything above the check button must remain stationary.
+            let top = (374. * scale) as usize * w as usize * 4;
+            for frame in [first, next, done, failed, available] {
+                assert!(
+                    idle.data()[..top] == frame.data()[..top],
+                    "settings moved at {scale}×"
+                );
+            }
+            app.page = page;
+            let after = render(&app, 800);
+            assert!(
+                clean.data() == after.data(),
+                "update leaked onto tab {page} at {scale}×"
+            );
+        }
+    }
+    crate::i18n::Language::English.activate();
+    Ok(())
+}
+
+#[test]
 fn navigation_selects_once_on_press_even_when_released_elsewhere() {
     let app = App::new(Config::default(), String::new(), true);
     let mut renderer = Renderer::new(Font::with_name("Segoe UI"), Pixels(16.0));
