@@ -556,6 +556,8 @@ mod tests {
         g.focused = true;
         assert!(!visible(&c, &g, true));
         g.captured = true;
+        assert!(!visible(&c, &g, true));
+        c.enabled = true;
         assert!(!visible(&c, &g, false));
         assert!(visible(&c, &g, true));
         c.enabled = false;

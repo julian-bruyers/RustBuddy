@@ -367,7 +367,8 @@ mod tests {
         let mut config = Config::default();
         config.save_as("Frost").unwrap();
         config.save_as("Präzision").unwrap();
-        for custom in [false, true] {
+        for (custom, enabled) in [(false, false), (true, false), (false, true), (true, true)] {
+            config.enabled = enabled;
             let popup = Popup::new(&config, false, true, 96, custom);
             let menu = popup.menu;
             let expected = [1, 0, 3, PRESETS, 5, 4, 0, 7, 10, QUIT];
@@ -377,7 +378,10 @@ mod tests {
                 assert_eq!(info.wID, id);
                 assert_eq!(info.fType & MFT_OWNERDRAW != 0, custom);
                 assert_eq!(info.fType & MFT_SEPARATOR != 0, id == 0);
-                assert_eq!(info.fState & MFS_CHECKED != 0, matches!(id, 3 | 10));
+                assert_eq!(
+                    info.fState & MFS_CHECKED != 0,
+                    id == 10 || (id == 3 && enabled)
+                );
             }
             let sub = item(menu, 3).hSubMenu;
             for pos in 0..2 {

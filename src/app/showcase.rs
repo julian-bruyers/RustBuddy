@@ -488,7 +488,10 @@ fn tab_benchmark() -> Result<()> {
 #[test]
 fn worker_actions_survive_interleaved_settings() -> Result<()> {
     use crate::runtime::{self, Command};
-    let mut worker = Config::default();
+    let mut worker = Config {
+        enabled: true,
+        ..Default::default()
+    };
     worker.save_as("First")?;
     worker.current.size = 50;
     worker.save_as("Second")?;

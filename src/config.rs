@@ -149,7 +149,7 @@ impl Default for Config {
             current: Sight::default(),
             presets: Arc::default(),
             selected: None,
-            enabled: true,
+            enabled: false,
             auto_hide: true,
             gamma: 140,
             night: Default::default(),
@@ -288,6 +288,14 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn crosshair_requires_an_explicit_opt_in() -> Result<()> {
+        assert!(!Config::default().enabled);
+        assert!(!Config::parse("")?.enabled);
+        assert!(Config::parse("enabled = true")?.enabled);
+        Ok(())
+    }
+
     #[test]
     fn hotkeys_upgrade_only_previous_defaults() -> Result<()> {
         let defaults = Config::default().keys;

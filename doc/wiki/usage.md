@@ -2,7 +2,7 @@
 
 ## Tray and hotkeys
 
-With Rust in focus, press **F9** to toggle the crosshair or **F10** to toggle gamma. **Ctrl + F10** restores the original gamma even outside Rust. Profiles that still use either previous default layout switch automatically. Custom layouts stay unchanged.
+The crosshair starts disabled on new profiles. Existing profiles keep their saved setting. With Rust in focus, press **F9** to toggle the crosshair or **F10** to toggle gamma. **Ctrl + F10** restores the original gamma even outside Rust. Profiles that still use either previous default layout switch automatically. Custom layouts stay unchanged.
 
 Click **RB** in the notification area or start the application again. The window opens on **Gamma** at startup. Closing the window leaves the tray active. Select **Quit** from the tray menu to exit.
 
