@@ -49,8 +49,8 @@ jobs:
           if-no-files-found: error
           overwrite: true
           path: |
-            dist/*.exe
-            dist/*.msi
+            dist/rustbuddy-${{ github.ref_name }}-windows-amd64.exe
+            dist/rustbuddy-${{ github.ref_name }}-windows-amd64.msi
             dist/checksum.json
 
   publish:
@@ -70,10 +70,21 @@ jobs:
           path: dist
       - name: Verify release artifacts
         run: ./scripts/test-package.ps1
-      - name: Publish stable GitHub Release
+      - name: Publish and verify the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
         run: |
-          $prefix = "dist/rustbuddy-$env:TAG-windows-amd64"
-          gh release create "$env:TAG" "$prefix.exe" "$prefix.msi" dist/checksum.json --verify-tag --generate-notes --title "RustBuddy $env:TAG"
+          $tag = $env:GITHUB_REF_NAME
+          $prefix = "dist/rustbuddy-$tag-windows-amd64"
+          $files = @("$prefix.exe", "$prefix.msi", "dist/checksum.json")
+          gh release create $tag @files --repo $env:GITHUB_REPOSITORY --verify-tag --generate-notes --title "RustBuddy $tag"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$tag" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($file in $files) {
+            $name = Split-Path -Leaf $file
+            $asset = $release.assets | Where-Object name -eq $name
+            $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+            if ($asset.digest -ne "sha256:$hash") { throw "Missing or invalid release asset: $name" }
+          }
