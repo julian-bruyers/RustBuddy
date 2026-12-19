@@ -29,7 +29,6 @@ tasks:
       - cargo clippy --locked --workspace --all-targets -- -D warnings
       - task: test
   build:
-    aliases: ['build:win-amd64']
     desc: Build the release executable for Windows AMD64
     cmds: [cargo xtask build]
   bundle:
