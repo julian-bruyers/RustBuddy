@@ -15,6 +15,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(test)]
+mod showcase;
+
 #[test]
 fn saving_presets_only_shows_errors() -> Result<()> {
     let mut app = App::new(Config::default(), String::new(), true);
@@ -105,6 +108,8 @@ fn language_changes_apply_live_and_keep_custom_presets() -> Result<()> {
 
 #[derive(Debug, Clone)]
 pub enum Msg {
+    Snapshot(usize),
+    Image(usize, window::Screenshot),
     Native(Event),
     Closed(window::Id),
     Noop,
@@ -248,7 +253,12 @@ impl App {
         } else {
             Task::none()
         };
-        (app, Task::batch([show, check]))
+        let snapshot = if demo && std::env::args().any(|a| a == "--screenshots") {
+            Self::snapshot(0)
+        } else {
+            Task::none()
+        };
+        (app, Task::batch([show, check, snapshot]))
     }
     fn new(c: Config, message: String, demo: bool) -> Self {
         let shape = art::Shape::parse(&c.current).expect("validated sight");
@@ -303,6 +313,15 @@ impl App {
         };
         app.fields();
         app
+    }
+    fn snapshot(page: usize) -> Task<Msg> {
+        Task::perform(
+            async move {
+                tokio::time::sleep(std::time::Duration::from_millis(650)).await;
+                page
+            },
+            Msg::Snapshot,
+        )
     }
     fn fields(&mut self) {
         self.name = self
@@ -485,6 +504,26 @@ impl App {
         let none = Task::none();
         let before = self.c.current.clone();
         match msg {
+            Msg::Snapshot(page) => {
+                return Ok(
+                    window::screenshot(self.window.unwrap()).map(move |s| Msg::Image(page, s))
+                );
+            }
+            Msg::Image(page, s) => {
+                let mut p = resvg::tiny_skia::Pixmap::new(s.size.width, s.size.height).unwrap();
+                p.data_mut().copy_from_slice(&s.rgba);
+                p.save_png(format!("screen-{page}.png"))?;
+                if page + 1 == crate::ui::PAGE_COUNT {
+                    return Ok(iced::exit());
+                }
+                self.page = page + 1;
+                let icons = if self.page == crate::ui::RAID_PAGE {
+                    self.raid.open()
+                } else {
+                    Task::none()
+                };
+                return Ok(Task::batch([icons, Self::snapshot(page + 1)]));
+            }
             Msg::Noop => return Ok(none),
             Msg::Closed(id) => {
                 if self.window == Some(id) {
