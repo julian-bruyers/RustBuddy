@@ -75,10 +75,26 @@ fn score(b: &Bill) -> (Status, bool, u64, u64, u64) {
     let (s, sulfur, coal, n) = b.score();
     (s, b.need[FIRE] > 0, sulfur, coal, n)
 }
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 struct State {
     total: Counts,
-    parts: Vec<Counts>,
+    parent: Option<usize>,
+}
+
+impl State {
+    // Only surviving prefixes enter the history. Recover individual row
+    // counts from the differences between consecutive cumulative totals.
+    fn allocation(mut self, history: &[(usize, State)], rows: usize) -> Vec<Counts> {
+        let mut result = vec![[0; W]; rows];
+        while let Some(index) = self.parent {
+            let (row, previous) = history[index];
+            for (i, n) in result[row].iter_mut().enumerate() {
+                *n += self.total[i] - previous.total[i];
+            }
+            self = previous;
+        }
+        result
+    }
 }
 
 pub(super) fn mixed(
@@ -88,24 +104,30 @@ pub(super) fn mixed(
 ) -> (Option<Variant>, bool) {
     let mut states = vec![State {
         total: [0; W],
-        parts: vec![[0; W]; rows.len()],
+        parent: None,
     }];
+    let mut history = Vec::new();
+    let mut choices = HashMap::new();
     let mut limited = false;
     let mut budget = 160_000usize;
     for (idx, (g, d)) in req.goals.iter().zip(rows).enumerate() {
-        let (mut opts, cut) = covers(d, g.hp * HP_SCALE, req.allowed, 6000, cancel);
-        limited |= cut;
+        let reduce = states.len() > 1 || g.qty > 1 || idx + 1 < rows.len();
+        let opts = choices.entry((*d, g.hp, reduce)).or_insert_with(|| {
+            let (mut opts, cut) = covers(d, g.hp * HP_SCALE, req.allowed, 6000, cancel);
+            limited |= cut;
+            if opts.len() > 200 && reduce {
+                opts.sort_by_cached_key(|&x| score(&Bill::new(x, &req.stock, req.mixing)));
+                let mut retained = 0;
+                opts.retain(|&x| {
+                    retained += 1;
+                    retained <= 200 || kinds(x) == 1
+                });
+                limited |= retained > opts.len();
+            }
+            opts
+        });
         if opts.is_empty() {
             return (None, limited);
-        }
-        if opts.len() > 200 && (states.len() > 1 || g.qty > 1 || idx + 1 < rows.len()) {
-            opts.sort_by_cached_key(|&x| score(&Bill::new(x, &req.stock, req.mixing)));
-            let mut retained = 0;
-            opts.retain(|&x| {
-                retained += 1;
-                retained <= 200 || kinds(x) == 1
-            });
-            limited |= retained > opts.len();
         }
         let mut left = g.qty;
         while left > 0 {
@@ -119,7 +141,6 @@ pub(super) fn mixed(
                 1
             };
             left -= step;
-            let mut next = HashMap::new();
             if states.len() * opts.len() > 32000 {
                 limited = true;
                 states.sort_by_cached_key(|s| {
@@ -131,21 +152,27 @@ pub(super) fn mixed(
                 });
                 states.truncate((32000 / opts.len()).max(1));
             }
-            for state in &states {
+            let work = states.len() * opts.len();
+            let mut next = HashMap::with_capacity(work);
+            for state in states {
                 if cancel.load(Ordering::Relaxed) {
                     return (None, true);
                 }
-                for &option in &opts {
+                let parent = history.len();
+                for &option in opts.iter() {
                     let total = add(state.total, option, u64::from(step));
-                    next.entry(total).or_insert_with(|| {
-                        let mut parts = state.parts.clone();
-                        parts[idx] = add(parts[idx], option, u64::from(step));
-                        State { total, parts }
-                    });
+                    next.entry(total).or_insert(parent);
                 }
+                history.push((idx, state));
             }
-            budget = budget.saturating_sub(states.len() * opts.len());
-            states = next.into_values().collect();
+            budget = budget.saturating_sub(work);
+            states = next
+                .into_iter()
+                .map(|(total, parent)| State {
+                    total,
+                    parent: Some(parent),
+                })
+                .collect();
             // Always retain one pure prefix per allowed weapon alongside
             // the best mixtures, even if they are expensive at this point.
             if left > 0 || idx + 1 < rows.len() {
@@ -180,7 +207,7 @@ pub(super) fn mixed(
             weapon: None,
             bill,
             estimated: true,
-            allocation: s.parts,
+            allocation: s.allocation(&history, rows.len()),
         });
     (best, limited)
 }

@@ -179,6 +179,46 @@ fn hp_boundaries_and_launch_mode() {
     assert!(report.limited);
 }
 #[test]
+fn mixed_history_reconstructs_split_and_repeated_rows() {
+    let mut r = plan(&[1, 23, 1, 23], 3);
+    r.goals[0].qty = 2;
+    r.goals[1].hp = 140;
+    r.goals[3].qty = 34;
+    let report = compute(&r);
+    assert!(report.limited);
+    let mix = report.plans.iter().find(|p| p.weapon.is_none()).unwrap();
+    assert_eq!(mix.allocation.len(), r.goals.len());
+    let mut total = [0; W];
+    for (goal, counts) in r.goals.iter().zip(&mix.allocation) {
+        let damage = targets()[goal.id].damage(r.catapult);
+        let mut sum = 0;
+        for i in 0..W {
+            total[i] += counts[i];
+            sum += counts[i] * u64::from(damage[i]);
+        }
+        assert!(sum >= u64::from(goal.hp * HP_SCALE) * u64::from(goal.qty));
+    }
+    assert_eq!(Bill::new(total, &r.stock, r.mixing).need, mix.bill.need);
+}
+
+#[test]
+#[ignore = "release benchmark for separate full-health stone wall rows"]
+fn split_row_benchmark() {
+    for n in [1, 10, 50, 100, 200] {
+        let mut r = plan(&vec![23; n], STANDARD);
+        r.mixing = true;
+        let start = std::time::Instant::now();
+        let report = compute(&r);
+        println!(
+            "{n} rows: {:?}, limited: {}",
+            start.elapsed(),
+            report.limited
+        );
+        assert_eq!(report.plans.len(), 5);
+    }
+}
+
+#[test]
 fn compare_pure_and_mixed() {
     let mut r = plan(&[1], 3);
     let result = compute(&r);
