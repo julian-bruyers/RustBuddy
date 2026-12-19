@@ -8,6 +8,7 @@ use std::{
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{MOD_CONTROL, VK_F7, VK_F8, VK_F9, VK_F10};
 
 pub fn root() -> PathBuf {
     PathBuf::from(std::env::var_os("LOCALAPPDATA").expect("LOCALAPPDATA")).join("RustBuddy")
@@ -93,6 +94,33 @@ pub struct Preset {
     pub name: String,
     pub sight: Sight,
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+pub struct Key {
+    pub code: u16,
+    pub mods: u32,
+}
+const HOTKEY_VERSION: u8 = 2;
+
+fn default_keys(gamma: u16, crosshair: u16) -> [Key; 6] {
+    let mut keys = [Key::default(); 6];
+    keys[0].code = gamma;
+    keys[1].code = crosshair;
+    keys[2] = Key {
+        code: gamma,
+        mods: MOD_CONTROL,
+    };
+    keys
+}
+pub fn actions() -> [&'static str; 6] {
+    [
+        t().toggle_gamma,
+        t().toggle_cross,
+        t().global_reset,
+        t().next,
+        t().previous,
+        t().open_settings,
+    ]
+}
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Config {
@@ -104,6 +132,9 @@ pub struct Config {
     pub auto_hide: bool,
     pub gamma: u16,
     pub notifications: bool,
+    #[serde(default)]
+    pub hotkey_version: u8,
+    pub keys: [Key; 6],
 }
 impl Default for Config {
     fn default() -> Self {
@@ -116,10 +147,18 @@ impl Default for Config {
             auto_hide: true,
             gamma: 140,
             notifications: true,
+            hotkey_version: HOTKEY_VERSION,
+            keys: default_keys(VK_F10, VK_F9),
         }
     }
 }
 impl Config {
+    pub fn bindings(&self) -> impl Iterator<Item = &Key> {
+        self.keys.iter()
+    }
+    pub fn bind(&mut self, index: usize, key: Key) {
+        self.keys[index] = key
+    }
     pub fn path() -> PathBuf {
         root().join("config.toml")
     }
@@ -131,7 +170,17 @@ impl Config {
         Self::parse(&fs::read_to_string(path)?)
     }
     fn parse(source: &str) -> Result<Self> {
-        let c: Self = toml::from_str(source).context(t().invalid_config)?;
+        let mut c: Self = toml::from_str(source).context(t().invalid_config)?;
+        // Only migrate an unchanged layout from the version that shipped it.
+        let previous = match c.hotkey_version {
+            0 => Some(default_keys(VK_F7, VK_F8)),
+            1 => Some(default_keys(VK_F9, VK_F8)),
+            _ => None,
+        };
+        if previous == Some(c.keys) {
+            c.keys = default_keys(VK_F10, VK_F9);
+        }
+        c.hotkey_version = c.hotkey_version.max(HOTKEY_VERSION);
         c.validate()?;
         Ok(c)
     }
@@ -146,6 +195,14 @@ impl Config {
         for (i, p) in self.presets.iter().enumerate() {
             self.check_name(&p.name, Some(i))?;
             p.sight.valid()?;
+        }
+        for (i, k) in self.bindings().enumerate() {
+            ensure!(
+                k.mods <= 7
+                    && (k.code == 0 || crate::platform::bindable(k.code))
+                    && (k.code == 0 || !self.bindings().take(i).any(|x| x == k)),
+                t().bad_keys
+            );
         }
         Ok(())
     }
@@ -217,6 +274,58 @@ impl Config {
 mod tests {
     use super::*;
     #[test]
+    fn hotkeys_upgrade_only_previous_defaults() -> Result<()> {
+        let defaults = Config::default().keys;
+        assert_eq!(
+            defaults[0],
+            Key {
+                code: VK_F10,
+                mods: 0
+            }
+        );
+        assert_eq!(
+            defaults[1],
+            Key {
+                code: VK_F9,
+                mods: 0
+            }
+        );
+        assert_eq!(
+            defaults[2],
+            Key {
+                code: VK_F10,
+                mods: MOD_CONTROL
+            }
+        );
+        assert_eq!(defaults[3..], [Key::default(); 3]);
+        assert_eq!(Config::parse("")?.keys, defaults);
+
+        let legacy = "keys = [{code=118,mods=0}, {code=119,mods=0}, {code=118,mods=2}, \
+                      {code=0,mods=0}, {code=0,mods=0}, {code=0,mods=0}]";
+        let mut upgraded = Config::parse(legacy)?;
+        assert_eq!(upgraded.keys, defaults);
+        assert_eq!(upgraded.hotkey_version, HOTKEY_VERSION);
+        let version_one = format!("hotkey_version = 1\n{}", legacy.replace("118", "120"));
+        assert_eq!(Config::parse(&version_one)?.keys, defaults);
+        let custom_one = version_one.replace("119", "121");
+        assert_eq!(
+            Config::parse(&custom_one)?.keys,
+            toml::from_str::<Config>(&custom_one)?.keys
+        );
+        let custom = legacy.replace("119", "120");
+        assert_eq!(
+            Config::parse(&custom)?.keys,
+            toml::from_str::<Config>(&custom)?.keys
+        );
+        upgraded.keys = default_keys(VK_F9, VK_F8);
+        assert_eq!(
+            Config::parse(&toml::to_string(&upgraded)?)?.keys,
+            upgraded.keys
+        );
+        Ok(())
+    }
+
+    #[test]
     fn separate_draft() -> Result<()> {
         let mut c = Config::default();
         c.save_as("green")?;
@@ -245,6 +354,13 @@ mod tests {
         assert_eq!(custom.language, crate::i18n::Language::Arabic);
         Ok(())
     }
+    #[test]
+    fn bad_import() {
+        let mut c = Config::default();
+        c.keys[0] = c.keys[1];
+        assert!(c.validate().is_err());
+    }
+
     #[test]
     fn embedded_svg_survives_transfer() -> Result<()> {
         let mut c = Config::default();
