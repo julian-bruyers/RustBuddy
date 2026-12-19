@@ -1,0 +1,13 @@
+version: '3'
+
+tasks:
+  test:
+    desc: Run all tests
+    cmds: [cargo test --locked --workspace]
+  build:
+    aliases: ['build:win-amd64']
+    desc: Build the release executable for Windows AMD64
+    cmds: [cargo xtask build]
+  clean:
+    desc: Remove Cargo build outputs
+    cmds: [cargo clean]

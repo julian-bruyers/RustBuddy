@@ -1,0 +1,47 @@
+[workspace]
+members = ["xtask"]
+resolver = "3"
+exclude = ["vendor/iced_tiny_skia"]
+
+[patch.crates-io]
+iced_tiny_skia = { path = "vendor/iced_tiny_skia" }
+
+[package]
+name = "rustbuddy"
+default-run = "rustbuddy"
+version = "1.0.0"
+edition = "2024"
+publish = false
+build = "build.rs"
+
+[dependencies]
+tokio={version="1",features=["time"]}
+iced = { version = "0.14", default-features = false, features = ["tiny-skia","crisp","image-without-codecs","tokio","advanced-shaping","canvas"] }
+resvg = { version = "0.46", default-features = false }
+roxmltree = "0.21"
+serde = {version="1", features=["derive", "rc"]}
+serde_json = "1"
+toml = "0.9"
+semver = "1"
+sha2 = "0.10"
+ureq = "3"
+rfd = "0.15"
+anyhow = "1"
+windows-sys = { version="0.61", features=[
+ "Win32_Foundation","Win32_Graphics_Gdi","Win32_Graphics_Dwm","Win32_Devices_Display",
+ "Win32_Security","Win32_System_Threading","Win32_System_LibraryLoader","Win32_System_Registry","Win32_System_DataExchange",
+ "Win32_UI_Shell","Win32_UI_WindowsAndMessaging","Win32_UI_HiDpi","Win32_UI_Input_KeyboardAndMouse","Win32_UI_Input","Win32_UI_Accessibility",
+ "Win32_UI_Controls_Dialogs","Win32_Storage_FileSystem","Win32_UI_ColorSystem","Win32_System_Diagnostics_ToolHelp"
+] }
+
+[dev-dependencies]
+iced_runtime = "0.14"
+iced_tiny_skia = { version = "0.14", default-features = false }
+
+[build-dependencies]
+toml = "0.9"
+winresource = "0.1"
+
+[profile.release]
+strip = true
+opt-level = 2
