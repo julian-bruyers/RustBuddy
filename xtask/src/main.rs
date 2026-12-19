@@ -1,3 +1,4 @@
+mod icon;
 use anyhow::{Context, Result, bail, ensure};
 use std::{env, fs, path::Path, process::Command};
 const TARGET: &str = "x86_64-pc-windows-msvc";
@@ -24,7 +25,8 @@ fn main() -> Result<()> {
     env::set_current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap())?;
     let mut args = env::args().skip(1);
     match args.next().as_deref() {
+        Some("icon") => icon::build(&args.next().context("Pass path to licensed Rust.ttf")?),
         Some("build") => build(),
-        _ => bail!("Expected build"),
+        _ => bail!("Expected icon or build"),
     }
 }
