@@ -26,6 +26,17 @@ function Assert-ReleaseCommit {
     if (!$commit -or $commit -ne $env:GITHUB_SHA) { throw "Tag $tag no longer matches the build" }
 }
 
+function Wait-ReleaseAssets($Endpoint, $Count) {
+    # Release metadata can lag behind successful asset uploads.
+    foreach ($delay in 0, 1, 2, 4, 8) {
+        if ($delay) { Start-Sleep -Seconds $delay }
+        $draft = Invoke-ReleaseCli api $Endpoint | ConvertFrom-Json
+        $pending = @($draft.assets | Where-Object { $_.state -ne 'uploaded' -or !$_.digest })
+        if ($draft.assets.Count -ge $Count -and !$pending.Count) { break }
+    }
+    return $draft
+}
+
 $prefix = "dist/rustbuddy-$tag-windows-amd64"
 $expected = @{}
 foreach ($file in "$prefix.exe", "$prefix.msi", 'dist/checksum.json') {
@@ -36,8 +47,10 @@ foreach ($file in "$prefix.exe", "$prefix.msi", 'dist/checksum.json') {
 Assert-ReleaseCommit
 $release = Get-TaggedRelease
 if (!$release) {
-    Invoke-ReleaseCli release create $tag --repo $repo --verify-tag --draft --generate-notes --title "RustBuddy $tag"
-    $release = Get-TaggedRelease
+    # Use the creation response even if the release list has not refreshed yet.
+    $release = Invoke-ReleaseCli api "repos/$repo/releases" --method POST `
+        -f "tag_name=$tag" -f "name=RustBuddy $tag" -f "target_commitish=$env:GITHUB_SHA" `
+        -F draft=true -F generate_release_notes=true | ConvertFrom-Json
 }
 if (!$release.id -or $release.tag_name -cne $tag -or $release.prerelease) {
     throw "Expected a stable release for $tag"
@@ -55,7 +68,7 @@ if ($release.draft) {
         $replace = @(if ($asset) { '--clobber' })
         Invoke-ReleaseCli release upload $tag "dist/$name" --repo $repo @replace
     }
-    $release = Invoke-ReleaseCli api $endpoint | ConvertFrom-Json
+    $release = Wait-ReleaseAssets $endpoint $expected.Count
 }
 
 # On a rerun, an already published release is verified without modifying it.

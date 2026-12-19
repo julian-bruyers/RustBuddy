@@ -12,6 +12,8 @@ $fixture = @{
     Creates = 0
     Uploads = 0
     Publishes = 0
+    Lists = 0
+    Lag = $false
 }
 
 function Get-FileHash {
@@ -26,10 +28,14 @@ function gh {
     switch -Wildcard ($command) {
         'api repos/fixture/RustBuddy/commits/v1.2.3 *' { return $fixture.Commit }
         'api repos/fixture/RustBuddy/releases?per_page=100 *' {
+            $fixture.Lists++
             if ($fixture.Release) { return 42 }
             return
         }
-        'release create v1.2.3 *--verify-tag --draft *' {
+        'api repos/fixture/RustBuddy/releases --method POST *' {
+            foreach ($field in 'tag_name=v1.2.3', 'name=RustBuddy v1.2.3', 'target_commitish=build', 'draft=true', 'generate_release_notes=true') {
+                if ($field -notin $args) { throw "Missing field $field" }
+            }
             $fixture.Creates++
             $fixture.Release = @{
                 id = 42
@@ -40,7 +46,7 @@ function gh {
                 author = @{ login = 'github-actions[bot]' }
                 assets = @()
             }
-            return
+            return $fixture.Release | ConvertTo-Json -Depth 5
         }
         'release upload v1.2.3 *' {
             if (!$fixture.Release.draft) { throw 'Public release changed' }
@@ -56,6 +62,7 @@ function gh {
             $assets = @($fixture.Release.assets | Where-Object name -NE $name)
             $digest = if ($fixture.BadDigest) { 'invalid' } else { "sha256:$name" }
             $fixture.Release.assets = $assets + @{ name = $name; digest = $digest; state = 'uploaded' }
+            $fixture.Lag = !$fixture.BadDigest -and $fixture.Release.assets.Count -eq 3
             return
         }
         'api repos/fixture/RustBuddy/releases/42 --method PATCH -F draft=false' {
@@ -64,6 +71,12 @@ function gh {
             return $fixture.Release | ConvertTo-Json -Depth 5
         }
         'api repos/fixture/RustBuddy/releases/42' {
+            if ($fixture.Lag) {
+                $fixture.Lag = $false
+                $stale = $fixture.Release.Clone()
+                $stale.assets = @()
+                return $stale | ConvertTo-Json -Depth 5
+            }
             return $fixture.Release | ConvertTo-Json -Depth 5
         }
         default { throw "Unexpected command: $command" }
@@ -80,6 +93,7 @@ function Assert-PublishFailure([string]$Expected) {
 }
 
 Assert-PublishFailure 'GitHub CLI failed*'
+if ($fixture.Lists -ne 1) { throw 'New drafts must use the creation response' }
 $fixture.FailUpload = $false
 $fixture.BadDigest = $true
 Assert-PublishFailure 'Missing or invalid release asset*'
