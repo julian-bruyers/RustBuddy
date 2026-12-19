@@ -18,4 +18,11 @@ fn catalog_integrity() {
         }
     }
     assert_eq!(ICONS.iter().collect::<HashSet<_>>().len(), N);
+    for (index, &(id, count, parts)) in RECIPES.iter().enumerate() {
+        assert_eq!(index, id);
+        assert!(count > 0 && !parts.is_empty());
+        for &(j, n) in parts {
+            assert!(n > 0 && j > id && j < N);
+        }
+    }
 }
