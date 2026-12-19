@@ -25,4 +25,4 @@ $env:RUSTBUDDY_PREVIEW_LANGUAGE = 'ar-SA'
 cargo run --locked -- --preview
 ```
 
-Append `--screenshots` to write the five pages as `screen-0.png` through `screen-4.png` in the working directory. Use a separate directory for each language. The last image shows the raid planner. Its item artwork depends on the local Steam installation. Make sure Windows has fonts for the selected script. The application uses system fonts with advanced text shaping and fallback.
+Append `--screenshots` to write the five pages as `screen-0.png` through `screen-4.png` in the working directory. Use a separate directory for each language. The third image (`screen-2.png`) shows the raid planner. Its item artwork depends on the local Steam installation. Make sure Windows has fonts for the selected script. The application uses system fonts with advanced text shaping and fallback.
