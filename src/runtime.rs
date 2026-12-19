@@ -24,6 +24,11 @@ pub struct Commands {
     thread: u32,
 }
 impl Commands {
+    #[cfg(test)]
+    pub fn test_channel() -> (Self, mpsc::Receiver<Command>) {
+        let (sender, receiver) = mpsc::channel();
+        (Self { sender, thread: 0 }, receiver)
+    }
     pub fn send(&self, command: Command) {
         if self.sender.send(command).is_ok() {
             // Wake the message pump immediately, even when the game isn't running.
@@ -34,9 +39,35 @@ impl Commands {
     }
 }
 
+// These fields have two writers. Only a new GUI revision may replace
+// a worker selection that has not reached the settings window yet.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Revisions {
+    pub enabled: u64,
+    pub sight: u64,
+    pub night: u64,
+}
+impl Revisions {
+    pub fn merge(&mut self, current: &Config, next: &mut Config, incoming: Self) {
+        if self.enabled == incoming.enabled {
+            next.enabled = current.enabled;
+        }
+        if self.sight == incoming.sight {
+            next.current = current.current.clone();
+            next.selected = current.selected;
+        }
+        if self.night == incoming.night {
+            next.gamma = current.gamma;
+            next.night.selected = current.night.selected;
+            next.night.tuning = current.night.tuning;
+        }
+        *self = incoming;
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum Command {
-    Settings(Box<Config>),
+    Settings(Box<Config>, Revisions),
     Capture(bool),
     Reset,
     ToggleGamma,
@@ -55,9 +86,9 @@ pub enum Event {
     Ready(Commands),
     Open,
     Exit,
-    Enabled(bool),
-    Select(String),
-    Night(usize),
+    Enabled(bool, u64),
+    Select(String, u64),
+    Night(usize, u64),
     Status(Status),
     Captured(Key),
     Update,
@@ -82,8 +113,8 @@ pub fn events() -> UnboundedReceiver<Event> {
         {
             return;
         }
-        if let Ok(Command::Settings(c)) = recv.recv()
-            && let Err(e) = run(*c, &tx, recv)
+        if let Ok(Command::Settings(c, revisions)) = recv.recv()
+            && let Err(e) = run(*c, revisions, &tx, recv)
         {
             platform::alert(&e.to_string());
             config::log(&e.to_string());
@@ -132,6 +163,7 @@ impl Notice {
 
 fn run(
     mut c: Config,
+    mut revisions: Revisions,
     tx: &UnboundedSender<Event>,
     rx: mpsc::Receiver<Command>,
 ) -> anyhow::Result<()> {
@@ -181,7 +213,8 @@ fn run(
         let mut actions = Vec::new();
         for cmd in rx.try_iter() {
             match cmd {
-                Command::Settings(next) => {
+                Command::Settings(mut next, incoming) => {
+                    revisions.merge(&c, &mut next, incoming);
                     needs_render |= next.current != c.current;
                     if c.language != next.language {
                         let _ = tray.icon(windows_sys::Win32::UI::Shell::NIM_MODIFY);
@@ -244,7 +277,7 @@ fn run(
                 1 => send(Event::Open),
                 3 => {
                     c.enabled = !c.enabled;
-                    send(Event::Enabled(c.enabled));
+                    send(Event::Enabled(c.enabled, revisions.enabled));
                     notice_new = Some(
                         if c.enabled {
                             t().cross_on
@@ -297,7 +330,7 @@ fn run(
                         t().gamma,
                         c.night.name(c.night.selected)
                     ));
-                    send(Event::Night(c.night.selected));
+                    send(Event::Night(c.night.selected, revisions.night));
                 }
                 11 | 12 | 100..=163 => {
                     if a >= 100 {
@@ -308,7 +341,7 @@ fn run(
                     if let Some(p) = c.selected {
                         needs_render = true;
                         notice_new = Some(c.presets[p].name.clone());
-                        send(Event::Select(c.presets[p].name.clone()));
+                        send(Event::Select(c.presets[p].name.clone(), revisions.sight));
                     }
                 }
                 _ => {}

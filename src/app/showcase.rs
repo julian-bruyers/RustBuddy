@@ -454,6 +454,41 @@ fn tab_benchmark() -> Result<()> {
 }
 
 #[test]
+fn worker_actions_survive_interleaved_settings() -> Result<()> {
+    use crate::runtime::{self, Command};
+    let mut worker = Config::default();
+    worker.save_as("First")?;
+    worker.current.size = 50;
+    worker.save_as("Second")?;
+    let mut app = App::new(worker.clone(), String::new(), true);
+    app.demo = false;
+    let (send, rx) = runtime::Commands::test_channel();
+    app.send = Some(send);
+    worker.enabled = false;
+    worker.choose(0);
+    worker.cycle_night(false);
+    let preview = app.preview.id();
+    drop(app.handle(Msg::Native(Event::Enabled(false, 0)))?);
+    drop(app.handle(Msg::Native(Event::Select("First".into(), 0)))?);
+    assert_ne!(preview, app.preview.id());
+    assert!(rx.try_recv().is_err());
+    drop(app.handle(Msg::Notes(false))?);
+    drop(app.handle(Msg::Native(Event::Night(worker.night.selected, 0)))?);
+    let Command::Settings(mut next, rev) = rx.try_recv()? else {
+        panic!()
+    };
+    runtime::Revisions::default().merge(&worker, &mut next, rev);
+    assert!(!next.notifications && !next.enabled);
+    assert_eq!(next.profile(), app.c.profile());
+    assert_eq!(next.selected, app.c.selected);
+    assert!(rx.try_recv().is_err());
+    drop(app.handle(Msg::Gamma(173))?);
+    drop(app.handle(Msg::Native(Event::Night(0, 0)))?);
+    assert_eq!(app.c.gamma, 173);
+    Ok(())
+}
+
+#[test]
 fn night_editor_maintains_independent_draft_and_hotkey_selection() -> Result<()> {
     use crate::ui::night::Edit;
     let mut app = App::new(Config::default(), String::new(), true);
@@ -471,9 +506,12 @@ fn night_editor_maintains_independent_draft_and_hotkey_selection() -> Result<()>
     assert_ne!(saved.knots(1)[4], 58);
     drop(app.handle(Msg::Night(Edit::Clear))?);
     assert_ne!(saved, app.c.profile());
-    drop(app.handle(Msg::Native(Event::Night(0)))?);
+    drop(app.handle(Msg::Native(Event::Night(0, app.revisions.night)))?);
     assert_eq!(app.gamma, "140");
-    drop(app.handle(Msg::Native(Event::Night(crate::night::BUILTINS)))?);
+    drop(app.handle(Msg::Native(Event::Night(
+        crate::night::BUILTINS,
+        app.revisions.night,
+    )))?);
     assert_eq!(saved, app.c.profile());
     assert_eq!(app.gamma, saved.gamma.to_string());
     Ok(())

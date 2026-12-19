@@ -226,6 +226,7 @@ pub struct App {
     pub update_status: UpdateStatus,
     window: Option<window::Id>,
     send: Option<runtime::Commands>,
+    revisions: runtime::Revisions,
     revision: u64,
     saved: Arc<Mutex<u64>>,
     flush_at: Option<Instant>,
@@ -347,6 +348,7 @@ impl App {
             update_status: UpdateStatus::Idle,
             window: None,
             send: None,
+            revisions: runtime::Revisions::default(),
             revision: 0,
             saved: Arc::default(),
             flush_at: None,
@@ -525,7 +527,7 @@ impl App {
     }
     fn changed(&mut self) -> Task<Msg> {
         if !self.demo {
-            self.tell(Command::Settings(Box::new(self.c.clone())));
+            self.tell(Command::Settings(Box::new(self.c.clone()), self.revisions));
         }
         self.schedule_save()
     }
@@ -558,6 +560,14 @@ impl App {
     fn handle(&mut self, msg: Msg) -> Result<Task<Msg>> {
         let none = Task::none();
         let before = self.c.current.clone();
+        let native_selection = matches!(msg, Msg::Native(Event::Select(..)));
+        let mut revisions = self.revisions;
+        match &msg {
+            Msg::Enabled(_) => revisions.enabled += 1,
+            Msg::Night(_) | Msg::Gamma(_) | Msg::GammaInput(_) => revisions.night += 1,
+            Msg::Select(_) | Msg::Save | Msg::SaveAs | Msg::Rename => revisions.sight += 1,
+            _ => {}
+        }
         match msg {
             Msg::Snapshot(page) => {
                 return Ok(
@@ -651,7 +661,7 @@ impl App {
             Msg::Native(ev) => match ev {
                 Event::Ready(tx) => {
                     self.send = Some(tx);
-                    self.tell(Command::Settings(Box::new(self.c.clone())));
+                    self.tell(Command::Settings(Box::new(self.c.clone()), self.revisions));
                     return Ok(none);
                 }
                 Event::Open => return Ok(self.open()),
@@ -665,12 +675,23 @@ impl App {
                     }
                     return Ok(iced::exit());
                 }
-                // Apply only the tray action, preserving concurrent edits in the GUI.
-                Event::Enabled(on) => return self.handle(Msg::Enabled(on)),
-                Event::Select(name) => return self.handle(Msg::Select(name)),
-                Event::Night(index) => {
-                    // The worker has already applied this selection. Echoing it back
-                    // could roll back a newer hotkey press and reprogram the display.
+                Event::Enabled(on, rev) => {
+                    if rev != self.revisions.enabled {
+                        return Ok(none);
+                    }
+                    self.c.enabled = on;
+                    return Ok(self.schedule_save());
+                }
+                Event::Select(name, rev) => {
+                    if rev != self.revisions.sight {
+                        return Ok(none);
+                    }
+                    self.select_sight(&name);
+                }
+                Event::Night(index, rev) => {
+                    if rev != self.revisions.night {
+                        return Ok(none);
+                    }
                     self.night
                         .update(&mut self.c, crate::ui::night::Edit::Select(index))?;
                     self.gamma = self.c.gamma.to_string();
@@ -742,12 +763,7 @@ impl App {
                 self.name = n;
                 return Ok(none);
             }
-            Msg::Select(name) => {
-                if let Some(i) = self.c.presets.iter().position(|p| p.name == name) {
-                    self.c.choose(i);
-                    self.fields();
-                }
-            }
+            Msg::Select(name) => self.select_sight(&name),
             Msg::Save => self.c.save()?,
             Msg::SaveAs => {
                 self.c.save_as(&self.name)?;
@@ -767,6 +783,7 @@ impl App {
                         == rfd::MessageDialogResult::Yes
                 {
                     Arc::make_mut(&mut self.c.presets).remove(i);
+                    revisions.sight += 1;
                     self.c.selected = None;
                     self.fields();
                 }
@@ -798,6 +815,9 @@ impl App {
                         == rfd::MessageDialogResult::Yes
                     {
                         self.c = new;
+                        revisions.enabled += 1;
+                        revisions.sight += 1;
+                        revisions.night += 1;
                         self.raid = crate::ui::raid::State::new(self.c.raid_mixing);
                         self.night = crate::ui::night::Editor::new(&self.c);
                         self.c.language.activate();
@@ -826,6 +846,7 @@ impl App {
             Msg::Stroke(v) => self.c.current.stroke = v,
             Msg::Alpha(v) => {
                 self.c.current.alpha = v as u8;
+                self.revisions.sight += 1;
                 return Ok(self.changed());
             }
             Msg::Outline(v) => self.c.current.outline = v,
@@ -968,6 +989,7 @@ impl App {
             }
         }
         if before != self.c.current {
+            revisions.sight = self.revisions.sight + 1;
             let current = &self.c.current;
             let reparse = before.stroke != current.stroke || before.source() != current.source();
             let update = (|| -> Result<()> {
@@ -985,6 +1007,16 @@ impl App {
                 return Err(e);
             }
         }
+        if native_selection {
+            return Ok(self.schedule_save());
+        }
+        self.revisions = revisions;
         Ok(self.changed())
+    }
+    fn select_sight(&mut self, name: &str) {
+        if let Some(i) = self.c.presets.iter().position(|p| p.name == name) {
+            self.c.choose(i);
+            self.fields();
+        }
     }
 }
