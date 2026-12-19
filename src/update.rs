@@ -196,8 +196,10 @@ mod tests {
     use super::*;
     #[test]
     fn stable_only() {
+        let current = semver::Version::parse(env!("CARGO_PKG_VERSION")).unwrap();
+        let next = format!("v{}.0.0", current.major + 1);
         let mut release = Release {
-            tag_name: "v10.1.0".into(),
+            tag_name: next.clone(),
             draft: false,
             prerelease: false,
             body: None,
@@ -212,7 +214,7 @@ mod tests {
         release.prerelease = false;
         release.tag_name = format!("v{}", env!("CARGO_PKG_VERSION"));
         assert!(!newer(&release).unwrap());
-        release.tag_name = "v10.1.0-beta.1".into();
+        release.tag_name = format!("{next}-beta.1");
         assert!(!newer(&release).unwrap());
     }
 
