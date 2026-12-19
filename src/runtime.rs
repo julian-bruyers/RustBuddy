@@ -181,7 +181,7 @@ fn run(
     let mut status = Status::default();
     let mut display = None;
     let mut next_check = Instant::now();
-    let mut last_key = None;
+    let mut binding = ResetBinding::default();
     let mut capture = false;
     let mut previous = [false; 8];
     let mut notice = None;
@@ -228,7 +228,7 @@ fn run(
                     capture = on;
                     if on {
                         tray.reset_binding(Key::default());
-                        last_key = None;
+                        binding = ResetBinding::default();
                     }
                 }
             }
@@ -241,11 +241,9 @@ fn run(
                 capture = false;
                 send(Event::Captured(key));
             }
-        } else if last_key != Some(c.keys[2]) {
-            if !tray.reset_binding(c.keys[2]) {
-                send(Event::Warning(t().conflict.into()));
-            }
-            last_key = Some(c.keys[2]);
+        }
+        if !capture && binding.update(c.keys[2], now, |key| tray.reset_binding(key)) {
+            send(Event::Warning(t().conflict.into()));
         }
         if !capture {
             for (i, key) in c.bindings().enumerate() {
@@ -474,7 +472,7 @@ fn run(
             12
         } else if !focus_watch.available() {
             120
-        } else if game.running() {
+        } else if game.running() || binding.retry.is_some() {
             1000 // Check if a background game was closed.
         } else {
             30_000 // Safety recheck in case Windows missed a focus notification.
@@ -495,9 +493,40 @@ fn run(
     }
     Ok(())
 }
+#[derive(Default)]
+struct ResetBinding {
+    key: Option<Key>,
+    retry: Option<Instant>,
+}
+impl ResetBinding {
+    // Report a conflict once, then retry quietly until the key is free.
+    fn update(&mut self, key: Key, now: Instant, register: impl FnOnce(Key) -> bool) -> bool {
+        let changed = self.key != Some(key);
+        if !changed && self.retry.is_none_or(|deadline| now < deadline) {
+            return false;
+        }
+        self.key = Some(key);
+        self.retry = (!register(key)).then(|| now + Duration::from_secs(2));
+        changed && self.retry.is_some()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reset_retries_conflicts_without_repeating_warnings() {
+        let mut binding = ResetBinding::default();
+        let now = Instant::now();
+        let key = Config::default().keys[2];
+        assert!(binding.update(key, now, |_| false));
+        assert!(!binding.update(key, now, |_| panic!()));
+        assert!(!binding.update(key, now + Duration::from_secs(2), |_| false));
+        assert!(!binding.update(key, now + Duration::from_secs(4), |_| true));
+        assert!(binding.retry.is_none());
+        assert!(!binding.update(key, now + Duration::from_secs(9), |_| panic!()));
+    }
 
     #[test]
     fn notice_slides_holds_and_reverses_on_replacement() {

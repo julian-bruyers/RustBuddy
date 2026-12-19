@@ -148,6 +148,7 @@ pub enum Msg {
     Image(usize, window::Screenshot),
     Native(Event),
     Closed(window::Id),
+    Unfocused(window::Id),
     Noop,
     Page(usize),
     Raid(crate::ui::raid::Action),
@@ -402,6 +403,15 @@ impl App {
     }
     pub fn subscription(&self) -> Subscription<Msg> {
         let mut closed = window::close_events().map(Msg::Closed);
+        if self.capture.is_some() {
+            closed = Subscription::batch([
+                closed,
+                iced::event::listen_with(|event, _, id| {
+                    matches!(event, iced::Event::Window(window::Event::Unfocused))
+                        .then_some(Msg::Unfocused(id))
+                }),
+            ]);
+        }
         if self.page == crate::ui::RAID_PAGE {
             use crate::ui::raid::Action;
             use iced::keyboard::{Event as KeyEvent, Key as IcedKey, key::Named};
@@ -590,6 +600,12 @@ impl App {
                 return Ok(Task::batch([icons, Self::snapshot(page + 1)]));
             }
             Msg::Noop => return Ok(none),
+            Msg::Unfocused(id) => {
+                if self.window == Some(id) {
+                    self.stop_capture();
+                }
+                return Ok(none);
+            }
             Msg::Closed(id) => {
                 if self.window == Some(id) {
                     self.window = None;
@@ -1019,4 +1035,22 @@ impl App {
             self.fields();
         }
     }
+}
+
+#[test]
+fn losing_focus_cancels_key_capture() -> Result<()> {
+    let mut app = App::new(Config::default(), String::new(), true);
+    let (send, rx) = runtime::Commands::test_channel();
+    app.send = Some(send);
+    let id = window::Id::unique();
+    app.window = Some(id);
+    let old = app.c.keys;
+    drop(app.handle(Msg::Capture(2))?);
+    assert!(matches!(rx.try_recv()?, Command::Capture(true)));
+    drop(app.handle(Msg::Unfocused(id))?);
+    assert!(matches!(rx.try_recv()?, Command::Capture(false)));
+    drop(app.handle(Msg::Native(Event::Captured(Key::default())))?);
+    assert!(app.capture.is_none());
+    assert_eq!(app.c.keys, old);
+    Ok(())
 }
