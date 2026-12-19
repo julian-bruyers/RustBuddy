@@ -154,7 +154,6 @@ pub enum Msg {
     Later,
     Download,
     Dismiss,
-    Quit,
     Flush,
     SaveFailed(String),
 }
@@ -263,11 +262,11 @@ impl App {
     fn new(c: Config, message: String, demo: bool) -> Self {
         let shape = art::Shape::parse(&c.current).expect("validated sight");
         let paths: [&str; crate::ui::PAGE_COUNT] = [
-            "M12 2v5m0 10v5M2 12h5m10 0h5 M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M12 11v2",
             "M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0",
+            "M12 2v5m0 10v5M2 12h5m10 0h5 M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M12 11v2",
+            "M4 2h16v20H4z M8 6h8M8 11h.2M12 11h.2M16 11h.2M8 15h.2M12 15h.2M16 15v3M8 18h.2M12 18h.2",
             "M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2M6 9h.2M10 9h.2M14 9h.2M18 9h.2M6 12h.2M10 12h.2M14 12h.2M18 12h.2M8 15h8",
             "M3 6h4m4 0h10M3 12h11m4 0h3M3 18h5m4 0h9M11 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M12 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
-            "M4 2h16v20H4z M8 6h8M8 11h.2M12 11h.2M16 11h.2M8 15h.2M12 15h.2M16 15v3M8 18h.2M12 18h.2",
         ];
         let icons=paths.iter().map(|p|art::handle(&art::bitmap(&format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='{p}' stroke='#e2e4df' stroke-width='2' stroke-linecap='round' fill='none'/></svg>"),40,40,0).unwrap())).collect();
         let shapes = art::FORMS
@@ -282,7 +281,7 @@ impl App {
                 .expect("validated sight dimensions"),
             c,
             status: Status::default(),
-            page: 0,
+            page: crate::ui::GAMMA_PAGE,
             message,
             name: String::new(),
             capture: None,
@@ -561,14 +560,6 @@ impl App {
             Msg::SaveFailed(error) => {
                 config::log(&error);
                 self.message = error;
-                return Ok(none);
-            }
-            Msg::Quit => {
-                self.persist();
-                if self.demo {
-                    return Ok(iced::exit());
-                }
-                self.tell(Command::Quit);
                 return Ok(none);
             }
             Msg::Dismiss => {

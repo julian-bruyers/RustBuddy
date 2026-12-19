@@ -25,15 +25,19 @@ pub(crate) const CARD: Color = color!(0x303433);
 pub(crate) const ACCENT: Color = color!(0xf47960);
 pub(crate) const SELECTED: Color = color!(0x50322b);
 pub(crate) const SELECTED_TEXT: Color = color!(0xffb49e);
-pub const RAID_PAGE: usize = 4;
-pub const PAGE_COUNT: usize = RAID_PAGE + 1;
+pub const GAMMA_PAGE: usize = 0;
+pub const CROSSHAIR_PAGE: usize = 1;
+pub const RAID_PAGE: usize = 2;
+pub const HOTKEYS_PAGE: usize = 3;
+pub const PAGE_COUNT: usize = 5;
+pub const SETTINGS_PAGE: usize = PAGE_COUNT - 1;
 fn pages() -> [&'static str; PAGE_COUNT] {
     [
-        t().crosshair,
         t().gamma,
+        t().crosshair,
+        t().raid_title,
         t().hotkeys,
         t().general,
-        t().raid_title,
     ]
 }
 
@@ -243,15 +247,11 @@ impl App {
         )
         .padding([14, 21])
         .style(surface(DARK));
-        let nav = self.navigation();
-        let side = container(
-            nav.push(space().height(Fill))
-                .push(btn(t().quit, Msg::Quit).width(Fill)),
-        )
-        .padding([20, 12])
-        .width(172)
-        .height(Fill)
-        .style(surface(color!(0x1c1f1e)));
+        let side = container(self.navigation())
+            .padding([20, 12])
+            .width(172)
+            .height(Fill)
+            .style(surface(color!(0x1c1f1e)));
         column![
             top,
             controls![
@@ -268,6 +268,9 @@ impl App {
     pub(crate) fn navigation(&self) -> Column<'_, Msg> {
         let mut nav = column![].spacing(6);
         for (i, name) in pages().iter().enumerate() {
+            if i == HOTKEYS_PAGE {
+                nav = nav.push(space().height(Fill));
+            }
             let tab = container(
                 controls![
                     image(self.icons[i].clone()).width(19).height(19),
@@ -299,10 +302,10 @@ impl App {
                 .into(),
             space().width(Fill).into(),
         ];
-        if self.page < 2 {
-            title.push(shortcut(self.c.keys[1 - self.page]));
+        if matches!(self.page, GAMMA_PAGE | CROSSHAIR_PAGE) {
+            title.push(shortcut(self.c.keys[self.page]));
         }
-        if self.page == 0 {
+        if self.page == CROSSHAIR_PAGE {
             title.push(
                 toggler(self.c.enabled)
                     .label(t().active)
@@ -314,17 +317,17 @@ impl App {
         if self.page == RAID_PAGE {
             title.push(self.raid.switch());
         }
-        if self.page == 3 {
+        if self.page == SETTINGS_PAGE {
             title.push(hint(concat!("v", env!("CARGO_PKG_VERSION"))));
         } else if rtl() {
             title.reverse();
         }
         let title = Row::with_children(title).align_y(Center).spacing(16);
         let content = match self.page {
-            0 => self.crosshair(),
-            1 => self.gamma_page(),
-            2 => self.hotkeys(),
+            GAMMA_PAGE => self.gamma_page(),
+            CROSSHAIR_PAGE => self.crosshair(),
             RAID_PAGE => self.raid.view(),
+            HOTKEYS_PAGE => self.hotkeys(),
             _ => self.general(),
         };
         let mut main = column![title].spacing(15);

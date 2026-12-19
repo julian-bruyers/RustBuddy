@@ -40,7 +40,6 @@ pub enum Command {
     Capture(bool),
     Reset,
     ToggleGamma,
-    Quit,
 }
 #[derive(Default, Debug, Clone, PartialEq)]
 pub struct Status {
@@ -199,7 +198,6 @@ fn run(
                         last_key = None;
                     }
                 }
-                Command::Quit => break 'worker,
             }
         }
         if tx.is_closed() {

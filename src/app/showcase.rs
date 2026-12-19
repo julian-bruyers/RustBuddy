@@ -146,7 +146,17 @@ fn preset_tabs_repaint() -> Result<()> {
         let mut pixels = Pixmap::new(w, h).unwrap();
         let viewport = Viewport::with_physical_size((w, h).into(), scale);
         let all = iced::Rectangle::with_size(viewport.logical_size());
-        for (i, page) in [0, 1, 0, 2, 0, 3, 0, 4].into_iter().enumerate() {
+        let pages = [
+            ui::GAMMA_PAGE,
+            ui::RAID_PAGE,
+            ui::HOTKEYS_PAGE,
+            ui::SETTINGS_PAGE,
+        ];
+        for (i, page) in pages
+            .into_iter()
+            .flat_map(|p| [ui::CROSSHAIR_PAGE, p])
+            .enumerate()
+        {
             drop(app.handle(Msg::Page(page))?);
             let mut view =
                 UserInterface::build(app.view(id), viewport.logical_size(), cache, &mut renderer);
@@ -230,8 +240,14 @@ fn navigation_selects_once_on_press_even_when_released_elsewhere() {
         &mut renderer,
     );
     let mut messages = Vec::new();
-    for (page, x) in [(1, 2.), (3, 145.), (2, 27.), (ui::RAID_PAGE, 60.), (0, 70.)] {
-        let pos = iced::Point::new(x, 21. + page as f32 * 49.);
+    for (page, x, y) in [
+        (ui::GAMMA_PAGE, 70., 21.),
+        (ui::CROSSHAIR_PAGE, 2., 70.),
+        (ui::RAID_PAGE, 60., 119.),
+        (ui::HOTKEYS_PAGE, 27., 430.),
+        (ui::SETTINGS_PAGE, 145., 479.),
+    ] {
+        let pos = iced::Point::new(x, y);
         let away = iced::Point::new(220., 24.);
         let mut send = |event, p| {
             view.update(
@@ -359,7 +375,7 @@ fn night_editor_maintains_independent_draft_and_hotkey_selection() -> Result<()>
 fn night_preview() -> Result<()> {
     use crate::{i18n::Language, ui::night::Edit};
     let mut app = App::new(Config::default(), String::new(), true);
-    app.page = 1;
+    app.page = ui::GAMMA_PAGE;
     drop(app.handle(Msg::Night(Edit::Select(2)))?);
     let mut renderer = Renderer::new(Font::with_name("Segoe UI"), Pixels(16.));
     let theme = ui::theme();
@@ -492,7 +508,7 @@ fn record() -> Result<()> {
         Ok(())
     };
 
-    frame(Msg::Noop, 1600)?;
+    frame(Msg::Page(ui::CROSSHAIR_PAGE), 1600)?;
     frame(Msg::Zoom(2), 700)?;
     frame(Msg::Shape(4), 700)?;
     frame(Msg::Color("65E8F4".into(), false), 600)?;
@@ -505,15 +521,15 @@ fn record() -> Result<()> {
     frame(Msg::Name("Frost".into()), 600)?;
     frame(Msg::SaveAs, 2000)?;
 
-    frame(Msg::Page(1), 1400)?;
+    frame(Msg::Page(ui::GAMMA_PAGE), 1400)?;
     for gamma in (143..185).step_by(3) {
         frame(Msg::Gamma(gamma), 60)?;
     }
     frame(Msg::Gamma(185), 1200)?;
-    frame(Msg::Page(2), 1400)?;
+    frame(Msg::Page(ui::HOTKEYS_PAGE), 1400)?;
     frame(Msg::Capture(3), 800)?;
     frame(Msg::Native(Event::Captured(Key { code: 5, mods: 0 })), 1500)?;
-    frame(Msg::Page(3), 2200)?;
+    frame(Msg::Page(ui::SETTINGS_PAGE), 2200)?;
     fs::write(
         output.join("durations.json"),
         serde_json::to_vec(&durations)?,
