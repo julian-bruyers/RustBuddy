@@ -21,6 +21,21 @@ On Windows x64, install the following tools and make sure their command-line pro
 
 Use `task check` to repeat the checks without setup, `task test` to run just the tests or `task build` to build the release executable without packaging it.
 
+## Publish a release
+
+The [release workflow](../.github/workflows/release.yml) runs only when you push a new version tag in the form `vX.Y.Z`. Branch pushes, pull requests, manual runs and tag updates do not build packages.
+
+1. Set the package version in `Cargo.toml`, refresh `Cargo.lock` and update `CHANGELOG.md`. Commit the release changes.
+2. Run `task release` to check and package the committed version locally.
+3. Tag the release commit and push that tag. For version `1.2.3`, run
+
+```powershell
+git tag -a v1.2.3 -m "RustBuddy v1.2.3"
+git push origin refs/tags/v1.2.3
+```
+
+GitHub Actions checks the tag against the Cargo version, runs the workspace checks and tests the Windows x64 package. After those checks pass, it creates a GitHub Release with generated notes, the portable EXE, the MSI and `checksum.json`. It then verifies all three uploaded files against their SHA-256 digests.
+
 ## Preview GIF
 
 To regenerate [the English README preview](resource/showcase.gif) locally, install Python 3.14 with pip and run the following in the project root.
