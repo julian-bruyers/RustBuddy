@@ -19,7 +19,7 @@ pub(super) fn view(status: &UpdateStatus) -> El<'_> {
         .spacing(8)
         .align_y(Center),
     )
-    .on_press_maybe((!busy).then_some(Msg::Check))
+    .on_press_maybe((!busy && !matches!(status, UpdateStatus::Pending(_))).then_some(Msg::Check))
     .padding([9, 12]);
 
     let align = if rtl() {

@@ -45,6 +45,15 @@ pub struct Installer {
 }
 
 impl Installer {
+    #[cfg(test)]
+    pub fn fixture() -> Result<Self> {
+        Ok(Self {
+            tag: "v2.0.0".into(),
+            path: PathBuf::new(),
+            _lock: File::open("Cargo.toml")?,
+        })
+    }
+
     pub fn launch(&self) -> Result<std::process::Child> {
         let system = std::env::var_os("SystemRoot").context("SystemRoot")?;
         Ok(

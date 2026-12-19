@@ -487,7 +487,10 @@ impl App {
             *requested |= manual;
             return Task::none();
         }
-        if matches!(self.update_status, UpdateStatus::Installing) {
+        if matches!(
+            self.update_status,
+            UpdateStatus::Installing | UpdateStatus::Pending(_)
+        ) {
             return Task::none();
         }
         self.update_status = UpdateStatus::Checking { manual };
@@ -1035,6 +1038,27 @@ impl App {
             self.fields();
         }
     }
+}
+
+#[test]
+fn checking_again_preserves_the_pending_installer() -> Result<()> {
+    let mut app = App::new(Config::default(), String::new(), true);
+    app.status.running = true;
+    let installer = Arc::new(Installer::fixture()?);
+    app.update_status = UpdateStatus::Pending(installer.clone());
+    for msg in [
+        Msg::Check,
+        Msg::Native(Event::Update),
+        Msg::Checked(Err("offline".into())),
+    ] {
+        drop(app.handle(msg)?);
+        assert!(
+            matches!(&app.update_status, UpdateStatus::Pending(msi) if Arc::ptr_eq(msi, &installer))
+        );
+    }
+    drop(app.handle(Msg::AutoUpdate(false))?);
+    assert!(matches!(app.update_status, UpdateStatus::Idle));
+    Ok(())
 }
 
 #[test]
