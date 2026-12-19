@@ -87,6 +87,14 @@ mod tests {
                 toml::from_str(&toml::to_string(&config).unwrap()).unwrap();
             assert_eq!(decoded.language, lang);
             assert!(!lang.catalog().general.is_empty());
+            for (list, count) in [
+                (lang.catalog().raid_items, crate::raid::catalog::N),
+                (lang.catalog().raid_grades, 4),
+                (lang.catalog().raid_objects, 34),
+            ] {
+                assert_eq!(list.split('|').count(), count);
+                assert!(list.split('|').all(|s| !s.trim().is_empty()));
+            }
         }
     }
 }

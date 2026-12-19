@@ -1,5 +1,9 @@
 language = "Language"
 
+raid_items = "Rocket|C4|Satchel|Explosive 5.56|Beancan|F1 grenade|HV rocket|Incendiary rocket|Propane bomb|Explosives|Small stash|Gunpowder|Low grade fuel|Metal pipe|Propane tank|Sulfur|Charcoal|Metal fragments|Cloth|Animal fat|Tech trash|Rope|HQ metal|Scrap"
+raid_objects = "Sheet metal door|Garage door|Armored door|Wooden door|Sheet metal double door|Armored double door|Wooden double door|Ladder hatch|Triangle hatch|Armored hatch|Armored triangle hatch|High stone wall|High wooden wall|High stone gate|High wooden gate|Metal window bars|Reinforced glass|Wooden window bars|Horizontal embrasure|Vertical embrasure|Strengthened glass|Wood shutters|Wall|Half wall|Low wall|Floor|Triangle floor|Roof|Triangle roof|Foundation|Triangle foundation|Doorway|Window frame|Wall frame"
+raid_grades = "Wood|Stone|Metal|Armored"
+
 crosshair = "Crosshair"
 gamma = "Gamma"
 hotkeys = "Hotkeys"

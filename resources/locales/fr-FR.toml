@@ -1,5 +1,9 @@
 language = "Langue"
 
+raid_items = "Roquette|C4|Sacoche|Explosive 5.56|Grenade boîte|Grenade F1|Roquette HV|Roquette incendiaire|Bombe au propane|Explosifs|Petite cache|Poudre|Carburant basique|Tuyau en métal|Bonbonne de propane|Soufre|Charbon de bois|Fragments de métal|Tissu|Graisse animale|Déchets techniques|Corde|Métal HQ|Ferraille"
+raid_objects = "Porte en tôle|Porte de garage|Porte blindée|Porte en bois|Double en tôle|Double blindée|Double en bois|Trappe|Trappe triangulaire|Trappe blindée|Triangulaire blindée|Muraille en pierre|Muraille en bois|Portail en pierre|Portail en bois|Barreaux métalliques|Verre blindé|Barreaux en bois|Meurtrière horizontale|Meurtrière verticale|Verre renforcé|Volets en bois|Mur|Demi-mur|Muret|Plancher|Plancher triangulaire|Toit|Toit triangulaire|Fondation|Fondation triangulaire|Cadre de porte|Cadre de fenêtre|Cadre de mur"
+raid_grades = "Bois|Pierre|Métal|Blindé"
+
 crosshair = "Réticule"
 gamma = "Gamma"
 hotkeys = "Raccourcis"

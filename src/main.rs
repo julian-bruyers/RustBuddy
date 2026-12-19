@@ -8,6 +8,7 @@ mod i18n;
 mod installation;
 mod night;
 mod platform;
+mod raid;
 mod runtime;
 mod ui;
 mod update;

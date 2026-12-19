@@ -1,5 +1,9 @@
 language = "Sprache"
 
+raid_items = "Rakete|C4|Satchel|Explosiv 5.56|Beancan|F1-Granate|HV-Rakete|Brandrakete|Propanbombe|Sprengstoff|Kleines Versteck|Schießpulver|Einfacher Treibstoff|Metallrohr|Propantank|Schwefel|Holzkohle|Metallfragmente|Stoff|Tierfett|Elektroschrott|Seil|HQ-Metall|Schrott"
+raid_objects = "Blechtür|Garagentor|Panzertür|Holztür|Blech-Doppeltür|Panzer-Doppeltür|Holz-Doppeltür|Leiterluke|Dreiecksluke|Panzerluke|Panzer-Dreiecksluke|Hohe Steinmauer|Hohe Holzmauer|Hohes Steintor|Hohes Holztor|Metallgitter|Panzerglas|Holzgitter|Horizontale Schießscharte|Vertikale Schießscharte|Verstärktes Glas|Holzläden|Wand|Halbwand|Niedrige Wand|Boden|Dreiecksboden|Dach|Dreiecksdach|Fundament|Dreiecksfundament|Türrahmen|Fensterrahmen|Wandrahmen"
+raid_grades = "Holz|Stein|Metall|Gepanzert"
+
 crosshair = "Fadenkreuz"
 gamma = "Gamma"
 hotkeys = "Hotkeys"

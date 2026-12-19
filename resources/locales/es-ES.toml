@@ -1,5 +1,9 @@
 language = "Idioma"
 
+raid_items = "Cohete|C4|Carga satchel|Explosiva 5.56|Granada de lata|Granada F1|Cohete AV|Cohete incendiario|Bomba de propano|Explosivos|Alijo pequeño|Pólvora|Combustible básico|Tubo metálico|Tanque de propano|Azufre|Carbón vegetal|Fragmentos de metal|Tela|Grasa animal|Chatarra tecnológica|Cuerda|Metal HQ|Chatarra"
+raid_objects = "Puerta de chapa|Garaje|Puerta blindada|Puerta de madera|Doble de chapa|Doble blindada|Doble de madera|Escotilla|Escotilla triangular|Escotilla blindada|Triangular blindada|Muro de piedra|Muro de madera|Portón de piedra|Portón de madera|Rejas metálicas|Cristal blindado|Rejas de madera|Tronera horizontal|Tronera vertical|Cristal reforzado|Postigos|Pared|Media pared|Pared baja|Suelo|Suelo triangular|Tejado|Tejado triangular|Cimiento|Cimiento triangular|Marco de puerta|Marco de ventana|Marco de pared"
+raid_grades = "Madera|Piedra|Metal|Blindado"
+
 crosshair = "Mira"
 gamma = "Gamma"
 hotkeys = "Atajos"
