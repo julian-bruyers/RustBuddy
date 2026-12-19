@@ -38,7 +38,7 @@ tasks:
     desc: Remove Cargo build outputs
     cmds: [cargo clean]
   release:
-    desc: Check and bundle the current Cargo version for tagging
+    desc: Choose a new version, check and package it, then sign and push the release
+    interactive: true
     cmds:
-      - task: check
-      - cargo xtask release
+      - python scripts/release.py

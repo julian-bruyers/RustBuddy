@@ -25,14 +25,11 @@ Use `task check` to repeat the checks without setup, `task test` to run just the
 
 The [release workflow](../.github/workflows/release.yml) runs only when you push a new version tag in the form `vX.Y.Z`. Branch pushes, pull requests, manual runs and tag updates do not build packages.
 
-1. Set the package version in `Cargo.toml`, refresh `Cargo.lock` and update `CHANGELOG.md`. Commit the release changes.
-2. Run `task release` to check and package the committed version locally.
-3. Tag the release commit and push that tag. For version `1.2.3`, run
+1. Install Python 3.11 or newer and configure Git signing for commits and tags. Check out the branch you want to publish, update `CHANGELOG.md` and commit all outstanding changes.
+2. Run `task release` and enter a newer stable version such as `v1.2.3` or `1.2.3`. Press Enter on an empty line to cancel. Entering a version authorizes the push without another prompt.
+3. The task updates RustBuddy in `Cargo.toml` and `Cargo.lock`, runs the workspace checks, verifies the tag and builds the EXE and MSI. It signs the version commit and tag, then atomically pushes the current branch and that tag to `origin`. This includes earlier unpushed commits on the branch.
 
-```powershell
-git tag -a v1.2.3 -m "RustBuddy v1.2.3"
-git push origin refs/tags/v1.2.3
-```
+Use `task bundle` for local packaging only. If validation fails before the commit, the task restores the two version files unless they have been edited in the meantime. If signing the tag or pushing fails after the commit, the task keeps the release commit locally. Check the local and remote refs before retrying the push.
 
 GitHub Actions checks the tag against the Cargo version, runs the workspace checks and tests the Windows x64 package. It uploads the portable EXE, MSI and `checksum.json` to a draft with generated notes. The workflow verifies all three SHA-256 digests and the tagged commit before publishing.
 
