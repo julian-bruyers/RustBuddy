@@ -17,7 +17,11 @@ if (Test-Path -LiteralPath $app) { throw 'RustBuddy already installed' }
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $settings = Join-Path $env:LOCALAPPDATA 'RustBuddy'
 $startup = '"{0}" --tray' -f $app
-if ((Test-Path $settings) -or (Get-ItemPropertyValue $run RustBuddy -ErrorAction SilentlyContinue)) {
+function Test-RustBuddyStartup {
+    if (!(Test-Path -LiteralPath $run)) { return $false }
+    return (Get-Item -LiteralPath $run).GetValueNames() -contains 'RustBuddy'
+}
+if ((Test-Path $settings) -or (Test-RustBuddyStartup)) {
     throw 'Expected a clean RustBuddy profile'
 }
 function Invoke-RustBuddyInstaller([string]$Mode, [string]$Package, [string]$Options) {
@@ -79,6 +83,6 @@ try {
     Invoke-RustBuddyInstaller '/x' $installed
 }
 if ($hasTray -and (!$second.WaitForExit(5000) -or $second.ExitCode -ne 0)) { throw 'Uninstall failed to close the app' }
-if (Get-ItemPropertyValue $run RustBuddy -ErrorAction SilentlyContinue) { throw 'Uninstall left startup enabled' }
+if (Test-RustBuddyStartup) { throw 'Uninstall left startup enabled' }
 if (!(Select-String -LiteralPath (Join-Path $settings 'config.toml') -Pattern '^gamma = 165$' -Quiet)) { throw 'Lost settings' }
 if (Test-Path -LiteralPath $app) { throw 'Uninstall left the EXE behind' }
