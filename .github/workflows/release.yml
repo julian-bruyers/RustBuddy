@@ -1,0 +1,72 @@
+name: Release
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Existing Cargo version as vX.Y.Z (dry run only)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: Match release tag to Cargo
+        env:
+          TAG: ${{ inputs.version || github.ref_name }}
+        run: cargo xtask check-tag "$env:TAG"
+  checks:
+    needs: validate
+    uses: ./.github/workflows/ci.yml
+  package:
+    needs: checks
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install WiX
+        run: dotnet tool install --tool-path "$env:RUNNER_TEMP/rb-wix" wix --version 5.0.2
+      - name: Build and package
+        run: |
+          $env:PATH = "$env:RUNNER_TEMP/rb-wix;$env:PATH"
+          cargo xtask bundle
+      - name: Verify checksums, upgrade and removal
+        run: |
+          $env:PATH = "$env:RUNNER_TEMP/rb-wix;$env:PATH"
+          ./scripts/test-package.ps1 -Install
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rustbuddy-windows-amd64
+          if-no-files-found: error
+          path: |
+            dist/*.exe
+            dist/*.msi
+            dist/checksum.json
+  publish:
+    if: github.event_name == 'push' && github.event.created
+    needs: package
+    runs-on: windows-2025
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: rustbuddy-windows-amd64
+          path: dist
+      - name: Verify release artifacts
+        run: ./scripts/test-package.ps1
+      - name: Publish stable GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          $prefix = "dist/rustbuddy-$env:TAG-windows-amd64"
+          gh release create "$env:TAG" "$prefix.exe" "$prefix.msi" dist/checksum.json --verify-tag --generate-notes --title "RustBuddy $env:TAG"
