@@ -463,7 +463,6 @@ impl Drop for Tray {
 }
 
 const NOTICE_SIZE: (i32, i32) = (340, 40);
-const NOTICE_MARGIN: i32 = 20;
 
 // Keep the full label centred in a fixed bitmap. Only the part inside the
 // game client is submitted to Windows, even on adjacent monitors.
@@ -475,13 +474,9 @@ fn notice_frame(
     if width < w || height < h {
         return None;
     }
-    let travel = w + NOTICE_MARGIN.min(width - w);
-    let distance = (travel as f32 * progress).round() as i32;
-    let center = (
-        x + width - distance + w / 2,
-        y + NOTICE_MARGIN.min(height - h) + h / 2,
-    );
-    (distance > 0).then_some((center, distance.min(w)))
+    let visible_width = (w as f32 * progress.clamp(0.0, 1.0)).round() as i32;
+    let center = (x + width - visible_width + w / 2, y + h / 2);
+    (visible_width > 0).then_some((center, visible_width))
 }
 
 struct LayerBitmap {
@@ -705,11 +700,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn notice_stays_inside_the_top_right_of_the_game() {
+    fn notice_stays_flush_with_the_top_and_right_edges() {
         let bounds = (-1920, 100, 1600, 900);
         assert_eq!(notice_frame(bounds, 0.0), None);
-        assert_eq!(notice_frame(bounds, 0.5), Some(((-330, 140), 180)));
-        assert_eq!(notice_frame(bounds, 1.0), Some(((-510, 140), 340)));
+        assert_eq!(notice_frame(bounds, 0.5), Some(((-320, 120), 170)));
+        assert_eq!(notice_frame(bounds, 1.0), Some(((-490, 120), 340)));
         assert_eq!(notice_frame((0, 0, 340, 40), 1.0), Some(((170, 20), 340)));
         assert_eq!(notice_frame((0, 0, 339, 40), 1.0), None);
     }
@@ -724,17 +719,17 @@ mod tests {
         };
         let mut layer = Layer::default();
         let long = "A very long preset name that exceeds the width of the box";
-        for (progress, serial, text, left, right) in [
-            (0.5, 1, "A", -29180, -29000),
-            (1.0, 1, "A", -29360, -29020),
-            (1.0, 2, long, -29360, -29020),
-            (0.5, 2, long, -29180, -29000),
+        for (progress, serial, text, left) in [
+            (0.5, 1, "A", -29170),
+            (1.0, 1, "A", -29340),
+            (1.0, 2, long, -29340),
+            (0.5, 2, long, -29170),
         ] {
             layer.present_notice(&game, progress, serial, text).unwrap();
             let mut r = RECT::default();
             assert_ne!(unsafe { GetWindowRect(layer.window, &mut r) }, 0);
-            assert_eq!((r.left, r.right), (left, right));
-            assert_eq!((r.top, r.bottom), (-29980, -29940));
+            assert_eq!((r.left, r.right), (left, -29000));
+            assert_eq!((r.top, r.bottom), (-30000, -29960));
         }
         layer.present_notice(&game, 0.0, 2, "").unwrap();
         assert_eq!(unsafe { IsWindowVisible(layer.window) }, 0);
