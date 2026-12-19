@@ -1,5 +1,15 @@
 use super::*;
 use std::collections::HashSet;
+fn compute(r: &Request) -> Report {
+    r.solve(&AtomicBool::new(false))
+}
+fn plan(ids: &[usize], allowed: u16) -> Request {
+    Request {
+        allowed,
+        goals: ids.iter().copied().map(Goal::full).collect(),
+        ..Default::default()
+    }
+}
 #[test]
 fn catalog_integrity() {
     assert_eq!(targets().len(), 70);
@@ -25,4 +35,139 @@ fn catalog_integrity() {
             assert!(n > 0 && j > id && j < N);
         }
     }
+}
+#[test]
+fn rustexplore_full_health() {
+    let ids = [
+        4, 5, 6, 0, 2, 3, 7, 8, 13, 14, 11, 12, 1, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
+        27, 28, 29, 30, 31, 32, 33,
+    ];
+    let lines = include_str!("../../resources/raid/rustexplore.txt")
+        .lines()
+        .filter(|s| !s.starts_with('#'));
+    assert_eq!(lines.clone().count(), ids.len());
+    for (id, line) in ids.into_iter().zip(lines) {
+        let mut cols = line.split('|');
+        let name = cols.next().unwrap();
+        assert_eq!(
+            targets()[id].hp(),
+            cols.next().unwrap().parse::<u32>().unwrap(),
+            "{name}"
+        );
+        for (i, value) in cols.enumerate() {
+            let mut r = plan(&[id], 1 << i);
+            r.catapult = true;
+            let report = compute(&r);
+            if value == "-" {
+                assert_eq!(report.unsupported, 1 << i);
+            } else {
+                assert_eq!(
+                    report.plans[0].bill.need[i],
+                    value.parse::<u64>().unwrap(),
+                    "{name} {}",
+                    english(i)
+                );
+            }
+        }
+    }
+}
+#[test]
+fn rustexplore_individual_costs() {
+    for (id, w, hits, s, c) in [
+        (23, ROCKET, 4, 5600, 7800),
+        (23, C4, 2, 4400, 6000),
+        (23, SATCHEL, 10, 4800, 7200),
+        (23, AMMO, 182, 4550, 5460),
+        (23, BEAN, 46, 5520, 8280),
+        (1, ROCKET, 3, 4200, 5850),
+        (1, SATCHEL, 9, 4320, 6480),
+    ] {
+        let b = &compute(&plan(&[id], 1 << w)).plans[0].bill;
+        assert_eq!((b.need[w], b.need[SULFUR], b.need[COAL]), (hits, s, c));
+    }
+}
+#[test]
+fn shared_inventory_and_recipe_switch() {
+    let mut r = plan(&[1, 23], 1);
+    r.stock[ROCKET] = Some(2);
+    for (mix, c) in [(false, 9750), (true, 6500)] {
+        r.mixing = mix;
+        let b = &compute(&r).plans[0].bill;
+        assert_eq!(
+            (
+                b.need[0],
+                b.used[0],
+                b.made[0],
+                b.need[SULFUR],
+                b.need[COAL]
+            ),
+            (7, 2, 5, 7000, c)
+        );
+        assert_eq!((b.need[PIPE], b.need[HQ], b.need[SCRAP]), (10, 20, 200));
+    }
+    r.stock[ROCKET] = Some(7);
+    assert_eq!(compute(&r).plans[0].bill.status, Status::Ready);
+}
+#[test]
+fn check_unknown_zero_and_components() {
+    let mut r = plan(&[1], 1);
+    r.stock[ROCKET] = Some(2);
+    r.stock[SULFUR] = Some(1400);
+    let b = &compute(&r).plans[0].bill;
+    assert_eq!(b.status, Status::Check);
+    assert_eq!(b.missing[PIPE], 2);
+    r.stock[COAL] = Some(0);
+    assert_eq!(compute(&r).plans[0].bill.status, Status::Short);
+    r.stock[PIPE] = Some(0);
+    r.stock[POWDER] = Some(650);
+    r.stock[METAL] = Some(100);
+    r.stock[FUEL] = Some(30);
+    assert_eq!(compute(&r).plans[0].bill.missing[PIPE], 2);
+    r.stock[HQ] = Some(4);
+    r.stock[SCRAP] = Some(40);
+    let b = &compute(&r).plans[0].bill;
+    assert_eq!(b.status, Status::Ready);
+    assert_eq!(b.missing[PIPE], 0);
+    r.stock[PIPE] = Some(2);
+    assert_eq!(compute(&r).plans[0].bill.need[HQ], 0);
+}
+#[test]
+fn shared_intermediates_and_batch_rounding() {
+    let mut x = [0; W];
+    x[ROCKET] = 1;
+    let mut stock = [None; N];
+    stock[POWDER] = Some(150);
+    for (mix, c) in [(false, 1500), (true, 1000)] {
+        let b = Bill::new(x, &stock, mix);
+        assert_eq!(
+            (b.need[POWDER], b.made[POWDER], b.need[SULFUR], b.need[COAL]),
+            (650, 500, 1100, c)
+        );
+    }
+    let mut r = plan(&[1, 1], 1 << AMMO);
+    for g in &mut r.goals {
+        g.hp = 1;
+    }
+    let b = &compute(&r).plans[0].bill;
+    assert_eq!((b.need[AMMO], b.made[AMMO], b.need[SULFUR]), (2, 2, 50));
+    x[ROCKET] = 0;
+    x[BEAN] = 1;
+    x[SATCHEL] = 1;
+    stock[BEAN] = Some(1);
+    let b = Bill::new(x, &stock, false);
+    assert_eq!((b.need[BEAN], b.made[BEAN]), (5, 4));
+}
+#[test]
+fn hp_boundaries_and_launch_mode() {
+    let mut r = plan(&[1], 1 << C4);
+    for (hp, c) in [(439, 1), (440, 1), (441, 2)] {
+        r.goals[0].hp = hp;
+        assert_eq!(compute(&r).plans[0].bill.need[C4], c);
+    }
+    let mut r = plan(&[23], 1 << PROPANE);
+    assert_eq!(compute(&r).plans[0].bill.need[PROPANE], 7);
+    r.catapult = true;
+    assert_eq!(compute(&r).plans[0].bill.need[PROPANE], 4);
+    let report = compute(&plan(&[23], ALL));
+    assert_ne!(report.unsupported & (1 << FIRE), 0);
 }

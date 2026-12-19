@@ -1,0 +1,34 @@
+# RustExplore · PC · 2026-12-18 · https://rustexplore.com/tools/raid-calculator
+# Target|HP|Rocket|C4|Satchel|Explosive 5.56 (AK)|Beancan|F1|HV|Fire|Propane (launched)
+Sheet Metal Double Door|250|2|1|4|63|18|50|11|-|2
+Armored Double Door|1000|5|3|15|250|69|200|42|-|5
+Wood Double Door|200|1|1|2|18|6|23|4|21|1
+Sheet Metal Door|250|2|1|4|63|18|50|11|-|2
+Armored Door|1000|5|3|15|250|69|200|42|-|5
+Wooden Door|200|1|1|2|18|6|23|4|21|1
+Ladder Hatch|250|2|1|4|63|18|50|11|-|2
+Triangle Ladder Hatch|250|2|1|4|63|18|50|11|-|2
+High External Stone Gate|500|4|2|10|182|46|182|32|-|4
+High External Wooden Gate|500|3|2|6|96|26|118|18|101|3
+High External Stone Wall|500|4|2|10|182|46|182|32|-|4
+High External Wooden Wall|500|3|2|6|96|26|118|18|101|3
+Garage Door|600|3|2|9|150|42|120|25|-|3
+Metal Window Bars|500|4|2|12|200|56|497|34|-|4
+Reinforced Glass Window|500|4|2|12|200|56|497|34|-|4
+Wooden Window Bars|250|2|1|3|48|13|59|9|51|2
+Metal horizontal embrasure|500|4|2|13|167|59|286|31|200|4
+Metal Vertical embrasure|500|4|2|13|167|59|286|31|200|4
+Strengthened Glass Window|350|3|2|9|140|39|348|24|-|3
+Wood Shutters|200|1|1|1|20|4|3|2|8|1
+Wall Wood|250|2|1|4|48|17|25|9|17|2
+Wall Stone|500|4|2|10|182|46|182|32|-|4
+Wall Metal|1000|8|4|23|399|112|993|67|-|8
+Wall TopTier|2000|15|8|46|798|223|1986|134|-|15
+Half Wall Wood|250|2|1|3|48|13|59|9|51|2
+Half Wall Stone|500|4|2|10|182|46|182|32|-|4
+Half Wall Metal|1000|8|4|23|399|112|993|67|-|8
+Half Wall TopTier|2000|15|8|46|798|223|1986|134|-|15
+Low Wall Wood|250|2|1|4|48|17|25|9|17|2
+Low Wall Stone|500|4|2|10|182|46|182|32|-|4
+Low Wall Metal|1000|8|4|23|399|112|993|67|-|8
+Low Wall TopTier|2000|15|8|46|798|223|1986|134|-|15

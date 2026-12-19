@@ -42,6 +42,13 @@ fn start() -> anyhow::Result<()> {
         c.validate()?;
         art::render(&c.current)?;
         app::background()?;
+        let plan = raid::Request {
+            goals: vec![raid::Goal::full(23), raid::Goal::full(1)],
+            allowed: 1,
+            ..Default::default()
+        };
+        let report = plan.solve(&std::sync::atomic::AtomicBool::new(false));
+        anyhow::ensure!(report.plans[0].bill.need[raid::catalog::ROCKET] == 7);
         for src in art::FORMS {
             art::validate(src)?;
         }
