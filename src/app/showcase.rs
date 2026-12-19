@@ -137,6 +137,7 @@ fn preset_tabs_repaint() -> Result<()> {
         (1024, 710, 1.),
         (1024, 710, 1.25),
         (1024, 710, 1.5),
+        (1024, 710, 2.),
     ] {
         let mut previous = Vec::new();
         let mut cache = Default::default();
@@ -201,6 +202,33 @@ fn preset_tabs_repaint() -> Result<()> {
                 theme.palette().background,
             );
             let mut clean = Pixmap::new(w, h).unwrap();
+            if page == ui::CROSSHAIR_PAGE {
+                // Force a partial repaint inside the cached preview after a tab change.
+                let area = iced::Rectangle {
+                    x: 275.,
+                    y: 280.,
+                    width: 120.,
+                    height: 85.,
+                };
+                let left = (area.x * scale) as usize;
+                let top = (area.y * scale) as usize;
+                for row in pixels
+                    .pixels_mut()
+                    .chunks_exact_mut(w as usize)
+                    .skip(top)
+                    .take(70)
+                {
+                    row[left..left + 100]
+                        .fill(resvg::tiny_skia::ColorU8::from_rgba(0, 0, 0, 0).premultiply());
+                }
+                renderer.draw(
+                    &mut pixels.as_mut(),
+                    &mut mask,
+                    &viewport,
+                    &[area],
+                    theme.palette().background,
+                );
+            }
             renderer.draw(
                 &mut clean.as_mut(),
                 &mut mask,
@@ -216,12 +244,16 @@ fn preset_tabs_repaint() -> Result<()> {
                 .filter(|(k, (a, b))| {
                     let x = (*k as u32 % w) as f32 / scale;
                     let y = (*k as u32 / w) as f32 / scale;
-                    x > 200. && x < width as f32 - 40. && y > 130. && y < 220. && a != b
+                    x > 200.
+                        && x < width as f32 - 40.
+                        && y > 130.
+                        && y < height as f32 - 40.
+                        && a != b
                 })
                 .count();
             assert_eq!(
                 mismatch, 0,
-                "Different pixels near the preset bar on tab {page} at {width} × {height}, scale {scale}"
+                "Different content pixels on tab {page} at {width} × {height}, scale {scale}"
             );
             cache = view.into_cache();
         }
