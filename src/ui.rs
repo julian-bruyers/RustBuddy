@@ -47,6 +47,7 @@ macro_rules! controls {
 }
 
 pub mod night;
+pub mod raid;
 
 pub fn theme() -> Theme {
     static THEME: std::sync::LazyLock<Theme> = std::sync::LazyLock::new(|| {

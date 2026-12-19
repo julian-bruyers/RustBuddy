@@ -49,6 +49,13 @@ fn start() -> anyhow::Result<()> {
         };
         let report = plan.solve(&std::sync::atomic::AtomicBool::new(false));
         anyhow::ensure!(report.plans[0].bill.need[raid::catalog::ROCKET] == 7);
+        anyhow::ensure!(
+            resvg::tiny_skia::Pixmap::decode_png(include_bytes!(
+                "../resources/raid/buildings.png"
+            ))?
+            .width()
+                == 448
+        );
         for src in art::FORMS {
             art::validate(src)?;
         }
