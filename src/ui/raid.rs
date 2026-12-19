@@ -31,6 +31,7 @@ pub enum Action {
     Mixing(bool),
     Catapult(bool),
     Filter(u32),
+    Details(usize),
     ChooseFolder,
     InitialImages(Arc<icons::Icons>),
     Images(Arc<icons::Icons>),
@@ -49,6 +50,7 @@ pub struct State {
     picker: Option<bool>, // true for inventory
     query: String,
     filter: u32,
+    details: Option<usize>,
     check: Option<usize>,
     icons: Arc<icons::Icons>,
     loading: bool,
@@ -163,6 +165,10 @@ impl State {
             }
             Filter(f) => {
                 self.filter = f;
+                return none;
+            }
+            Details(i) => {
+                self.details = (self.details != Some(i)).then_some(i);
                 return none;
             }
             InitialImages(images) => {

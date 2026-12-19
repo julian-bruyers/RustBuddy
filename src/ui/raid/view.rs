@@ -420,6 +420,8 @@ impl State {
     fn variant(&self, v: &Variant, first: bool) -> El<'static> {
         let b = &v.bill;
         let stock = self.request.stock.iter().any(Option::is_some);
+        let id = v.weapon.unwrap_or(W);
+        let expanded = self.details == Some(id);
         let name = v.weapon.map_or(t().raid_mixed, item);
         let (state, color) = match b.status {
             _ if !stock => (t().raid_total, DIM),
@@ -439,6 +441,11 @@ impl State {
                 .color(if first { GREEN } else { FG }),
                 space().width(Fill),
                 text(state).size(14).color(color),
+                tag(
+                    if expanded { "−" } else { t().raid_details },
+                    expanded,
+                    Details(id)
+                )
             ]
             .spacing(CONTROL_GAP)
             .align_y(Center)
@@ -506,6 +513,65 @@ impl State {
         }
         if v.estimated {
             out = out.push(warn(t().raid_estimate));
+        }
+        if expanded {
+            if v.weapon.is_none() {
+                for (g, x) in self.request.goals.iter().zip(&v.allocation) {
+                    out = out.push(
+                        controls![
+                            text(format!(
+                                "{} × {} · {} HP",
+                                g.qty,
+                                targets()[g.id].title(),
+                                g.hp
+                            ))
+                            .size(13)
+                            .width(FillPortion(2)),
+                            container(self.weapons(x)).width(FillPortion(3))
+                        ]
+                        .align_y(Center)
+                        .spacing(SECTION_GAP),
+                    );
+                }
+            }
+            out = out.push(
+                controls![
+                    text(t().raid_details).size(14).width(FillPortion(2)),
+                    text(t().raid_total).size(13).width(Fill),
+                    text(t().raid_used).size(13).width(Fill),
+                    text(t().raid_make).size(13).width(Fill),
+                    text(t().raid_surplus).size(13).width(Fill)
+                ]
+                .spacing(CONTROL_GAP),
+            );
+            for i in 0..N {
+                if b.need[i] == 0 || (i >= W && !show(i)) {
+                    continue;
+                }
+                out = out.push(
+                    controls![
+                        controls![self.icon(i, 21), text(item(i)).size(13)]
+                            .spacing(CONTROL_GAP)
+                            .align_y(Center)
+                            .width(FillPortion(2)),
+                        text(b.need[i]).size(13).width(Fill),
+                        text(b.used[i]).size(13).width(Fill),
+                        text(if i < SULFUR {
+                            b.made[i].to_string()
+                        } else {
+                            "–".into()
+                        })
+                        .size(13)
+                        .width(Fill),
+                        text((b.made[i] + b.used[i]).saturating_sub(b.need[i]))
+                            .size(13)
+                            .width(Fill)
+                    ]
+                    .spacing(CONTROL_GAP)
+                    .align_y(Center),
+                );
+            }
+            out = out.push(note(t().raid_note));
         }
         card(out)
     }
