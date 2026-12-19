@@ -366,6 +366,54 @@ impl App {
         .width(Fill)
         .placeholder(t().pick_preset)
         .text_size(14);
+        let dirty = selected.is_some_and(|p| p.sight != *s);
+        let inputs = controls![
+            preset,
+            text_input(t().name, &self.name)
+                .on_input(Msg::Name)
+                .size(14)
+                .width(Fill)
+        ]
+        .spacing(7)
+        .align_y(Center)
+        .width(Fill);
+        let inline = matches!(self.c.language, Language::English | Language::Chinese);
+        let preset_action = |label: String, action: Option<Msg>, highlight| {
+            button(text(label).size(14).width(Fill).center())
+                .width(if inline {
+                    iced::Length::Fixed(74.)
+                } else {
+                    Fill
+                })
+                .padding([5, 8])
+                .on_press_maybe(action)
+                .style(style(highlight))
+        };
+        let save_label = if dirty {
+            format!("{} *", t().save)
+        } else {
+            t().save.into()
+        };
+        let buttons = controls![
+            preset_action(save_label, selected.map(|_| Msg::Save), dirty),
+            preset_action(t().save_as.into(), Some(Msg::SaveAs), false),
+            preset_action(t().rename.into(), selected.map(|_| Msg::Rename), false),
+            preset_action(t().delete.into(), selected.map(|_| Msg::Delete), false)
+        ]
+        .spacing(7)
+        .align_y(Center);
+        let presets: El<'_> = if inline {
+            controls![inputs, buttons].spacing(7).align_y(Center).into()
+        } else {
+            column![inputs, buttons]
+                .spacing(8)
+                .align_x(if rtl() {
+                    iced::Alignment::End
+                } else {
+                    iced::Alignment::Start
+                })
+                .into()
+        };
         let n = (s.size + 2 * s.outline) as f32 * self.zoom as f32;
         let scene = stack![
             image(
@@ -480,7 +528,7 @@ impl App {
             props = props.push(hint(t().bad_hex));
         }
         column![
-            preset,
+            presets,
             controls![left, props.width(FillPortion(10))].spacing(24),
         ]
         .spacing(18)

@@ -15,6 +15,43 @@ use std::{
 };
 
 #[test]
+fn saving_presets_only_shows_errors() -> Result<()> {
+    let mut app = App::new(Config::default(), String::new(), true);
+    drop(app.handle(Msg::Name("Frost".into()))?);
+    drop(app.handle(Msg::SaveAs)?);
+    assert!(app.message.is_empty());
+    drop(app.handle(Msg::Size(48))?);
+    drop(app.handle(Msg::Save)?);
+    assert!(app.message.is_empty());
+    assert_eq!(app.c.presets[0].sight.size, 48);
+
+    // Saving a second preset with the same name must still report the error.
+    drop(app.update(Msg::SaveAs));
+    assert!(!app.message.is_empty());
+    Ok(())
+}
+
+#[test]
+fn opacity_reuses_preview_and_svg_data() -> Result<()> {
+    let mut profile = Config::default();
+    profile.current.svg = Some(art::FORMS[1].into());
+    profile.save_as("First")?;
+    let copy = profile.clone();
+    assert!(Arc::ptr_eq(&profile.presets, &copy.presets));
+    let mut app = App::new(profile, String::new(), true);
+    let image_id = app.preview.id();
+    drop(app.handle(Msg::Alpha(39))?);
+    assert_eq!(app.preview.id(), image_id);
+    assert_eq!(app.c.current.alpha, 39);
+    drop(app.handle(Msg::Size(95))?);
+    assert_ne!(app.preview.id(), image_id);
+    drop(app.handle(Msg::Save)?);
+    assert_eq!(copy.presets[0].sight.alpha, 100);
+    assert_eq!(app.c.presets[0].sight.alpha, 39);
+    Ok(())
+}
+
+#[test]
 #[ignore = "manual release benchmark, no desktop or network required"]
 fn preview_benchmark() -> Result<()> {
     let mut app = App::new(Config::default(), String::new(), true);
@@ -85,7 +122,12 @@ pub enum Msg {
     AutoHide(bool),
     Notes(bool),
     Startup(bool),
+    Name(String),
     Select(String),
+    SaveAs,
+    Save,
+    Rename,
+    Delete,
     ImportSvg,
     Reset,
     Toggle,
@@ -101,6 +143,7 @@ pub struct App {
     pub status: Status,
     pub page: usize,
     pub message: String,
+    pub name: String,
     pub capture: Option<usize>,
     pub startup: bool,
     pub color: String,
@@ -193,6 +236,7 @@ impl App {
             status: Status::default(),
             page: 0,
             message,
+            name: String::new(),
             capture: None,
             startup: !demo && platform::autostart(),
             color: String::new(),
@@ -219,6 +263,11 @@ impl App {
         app
     }
     fn fields(&mut self) {
+        self.name = self
+            .c
+            .selected
+            .map(|i| self.c.presets[i].name.clone())
+            .unwrap_or_default();
         self.color = self.c.current.color.clone();
         self.border = self.c.current.border.clone();
         self.gamma = self.c.gamma.to_string();
@@ -455,9 +504,36 @@ impl App {
                 self.stop_capture();
                 self.c.bind(i, Key::default())
             }
+            Msg::Name(n) => {
+                self.name = n;
+                return Ok(none);
+            }
             Msg::Select(name) => {
                 if let Some(i) = self.c.presets.iter().position(|p| p.name == name) {
                     self.c.choose(i);
+                    self.fields();
+                }
+            }
+            Msg::Save => self.c.save()?,
+            Msg::SaveAs => {
+                self.c.save_as(&self.name)?;
+                self.fields();
+            }
+            Msg::Rename => {
+                self.c.rename(&self.name)?;
+                self.fields();
+            }
+            Msg::Delete => {
+                if let Some(i) = self.c.selected
+                    && rfd::MessageDialog::new()
+                        .set_title(t().delete_preset)
+                        .set_description(t().confirm_delete.replace("{}", &self.c.presets[i].name))
+                        .set_buttons(rfd::MessageButtons::YesNo)
+                        .show()
+                        == rfd::MessageDialogResult::Yes
+                {
+                    Arc::make_mut(&mut self.c.presets).remove(i);
+                    self.c.selected = None;
                     self.fields();
                 }
             }
