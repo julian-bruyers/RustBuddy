@@ -1,5 +1,3 @@
-<img src="resources/icons/rustbuddy.png" width="72" alt="RB">
-
 # RustBuddy
 RustBuddy is a Windows x64 tray utility for the game Rust. Hotkey toggle gamma correction for darker game scenes and enable a custom overlay crosshair. RustBuddy also comes with a handy ingame overlay raid explosive calculatur.
 
