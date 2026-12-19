@@ -33,6 +33,8 @@ jobs:
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --locked --workspace
+      - name: Test release retries offline
+        run: pwsh -NoProfile -File ./scripts/test-release.ps1
       - name: Install WiX
         run: |
           $wixDir = Join-Path $env:RUNNER_TEMP 'rb-wix'
@@ -70,21 +72,7 @@ jobs:
           path: dist
       - name: Verify release artifacts
         run: ./scripts/test-package.ps1
-      - name: Publish and verify the release
+      - name: Verify draft assets and publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          $tag = $env:GITHUB_REF_NAME
-          $prefix = "dist/rustbuddy-$tag-windows-amd64"
-          $files = @("$prefix.exe", "$prefix.msi", "dist/checksum.json")
-          gh release create $tag @files --repo $env:GITHUB_REPOSITORY --verify-tag --generate-notes --title "RustBuddy $tag"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-          $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$tag" | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          foreach ($file in $files) {
-            $name = Split-Path -Leaf $file
-            $asset = $release.assets | Where-Object name -eq $name
-            $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
-            if ($asset.digest -ne "sha256:$hash") { throw "Missing or invalid release asset: $name" }
-          }
+        run: ./scripts/publish-release.ps1

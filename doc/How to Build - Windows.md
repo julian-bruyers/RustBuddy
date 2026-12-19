@@ -34,7 +34,9 @@ git tag -a v1.2.3 -m "RustBuddy v1.2.3"
 git push origin refs/tags/v1.2.3
 ```
 
-GitHub Actions checks the tag against the Cargo version, runs the workspace checks and tests the Windows x64 package. After those checks pass, it creates a GitHub Release with generated notes, the portable EXE, the MSI and `checksum.json`. It then verifies all three uploaded files against their SHA-256 digests.
+GitHub Actions checks the tag against the Cargo version, runs the workspace checks and tests the Windows x64 package. It uploads the portable EXE, MSI and `checksum.json` to a draft with generated notes. The workflow verifies all three SHA-256 digests and the tagged commit before publishing.
+
+If publication fails, rerun the failed job to reuse the original build artifacts. The job resumes its draft and retries incomplete or mismatched uploads. For an already published release it only verifies the files. A mismatch fails the job and leaves the public release unchanged.
 
 ## Preview GIF
 
