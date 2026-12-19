@@ -1,0 +1,10 @@
+/target/
+/dist/
+/tmp/
+/~tmp/
+*.wixpdb
+*.log
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
