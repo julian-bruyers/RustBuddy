@@ -97,6 +97,29 @@ impl State {
     }
 }
 
+// Evaluate each bill once. Only the surviving prefix needs a stable
+// expansion order, even when thousands of candidates compete for it.
+fn retain_best(states: &mut Vec<State>, keep: usize, req: &Request) {
+    if states.len() <= keep {
+        return;
+    }
+    let mut ranked: Vec<_> = states
+        .drain(..)
+        .map(|s| {
+            let bill = Bill::new(s.total, &req.stock, req.mixing);
+            (kinds(s.total) > 1, score(&bill), s.total, s.parent)
+        })
+        .collect();
+    ranked.select_nth_unstable(keep);
+    ranked.truncate(keep);
+    ranked.sort_unstable();
+    states.extend(
+        ranked
+            .into_iter()
+            .map(|(_, _, total, parent)| State { total, parent }),
+    );
+}
+
 pub(super) fn mixed(
     req: &Request,
     rows: &[[u32; W]],
@@ -143,14 +166,7 @@ pub(super) fn mixed(
             left -= step;
             if states.len() * opts.len() > 32000 {
                 limited = true;
-                states.sort_by_cached_key(|s| {
-                    (
-                        kinds(s.total) > 1,
-                        score(&Bill::new(s.total, &req.stock, req.mixing)),
-                        s.total,
-                    )
-                });
-                states.truncate((32000 / opts.len()).max(1));
+                retain_best(&mut states, (32000 / opts.len()).max(1), req);
             }
             let work = states.len() * opts.len();
             let mut next = HashMap::with_capacity(work);
@@ -183,14 +199,7 @@ pub(super) fn mixed(
                 };
                 if states.len() > keep {
                     limited = true;
-                    states.sort_by_cached_key(|s| {
-                        (
-                            kinds(s.total) > 1,
-                            score(&Bill::new(s.total, &req.stock, req.mixing)),
-                            s.total,
-                        )
-                    });
-                    states.truncate(keep);
+                    retain_best(&mut states, keep, req);
                 }
             }
         }
