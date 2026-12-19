@@ -152,23 +152,50 @@ fn shortcut(key: Key) -> El<'static> {
     }
     keys.into()
 }
+fn switch_style(_: &Theme, status: toggler::Status) -> toggler::Style {
+    let status = match status {
+        toggler::Status::Hovered { is_toggled } => toggler::Status::Active { is_toggled },
+        other => other,
+    };
+    let mut appearance = toggler::default(&Theme::Dark, status);
+    if matches!(status, toggler::Status::Active { is_toggled: true }) {
+        appearance.background = color!(0x809b50).into();
+    }
+    appearance
+}
+
+fn toggle_button_style(theme: &Theme, status: button::Status) -> button::Style {
+    style(false)(
+        theme,
+        match status {
+            button::Status::Hovered => button::Status::Active,
+            other => other,
+        },
+    )
+}
+
+#[test]
+fn toggles_keep_their_appearance_on_hover() {
+    let theme = theme();
+    for is_toggled in [false, true] {
+        assert_eq!(
+            switch_style(&theme, toggler::Status::Active { is_toggled }),
+            switch_style(&theme, toggler::Status::Hovered { is_toggled })
+        );
+    }
+    assert_eq!(
+        toggle_button_style(&theme, button::Status::Active),
+        toggle_button_style(&theme, button::Status::Hovered)
+    );
+}
+
 fn toggle(label: &str, v: bool, msg: fn(bool) -> Msg) -> El<'_> {
     controls![
         mouse_area(text(label).size(15))
             .interaction(iced::mouse::Interaction::Pointer)
             .on_press(msg(!v)),
         space().width(Fill),
-        toggler(v).size(21).on_toggle(msg).style(|_, s| {
-            let mut st = toggler::default(&Theme::Dark, s);
-            if matches!(
-                s,
-                toggler::Status::Active { is_toggled: true }
-                    | toggler::Status::Hovered { is_toggled: true }
-            ) {
-                st.background = color!(0x809b50).into();
-            }
-            st
-        })
+        toggler(v).size(21).on_toggle(msg).style(switch_style)
     ]
     .align_y(Center)
     .spacing(10)
@@ -311,6 +338,7 @@ impl App {
                     .label(t().active)
                     .on_toggle(Msg::Enabled)
                     .size(21)
+                    .style(switch_style)
                     .into(),
             );
         }
@@ -620,6 +648,7 @@ impl App {
                     .width(Fill)
                     .spacing(3),
                     button(text(t().toggle_game).size(14))
+                        .style(toggle_button_style)
                         .on_press_maybe(
                             (s.running && !s.hdr && s.error.is_none()).then_some(Msg::Toggle)
                         )
