@@ -1,0 +1,50 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="RustBuddy" Manufacturer="RustBuddy" Version="$(var.Version)"
+           Scope="perUser" UpgradeCode="4FEA2FA0-7B7B-4B05-8778-BF17F718F472">
+    <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="A newer version of RustBuddy is already installed." />
+    <Binary Id="Maintenance" SourceFile="$(var.Maintenance)" />
+    <CustomAction Id="CloseRustBuddy" BinaryRef="Maintenance" ExeCommand='close "[INSTALLFOLDER]RustBuddy.exe"' />
+    <CustomAction Id="RemoveStartup" BinaryRef="Maintenance" ExeCommand='unregister "[INSTALLFOLDER]RustBuddy.exe"' Execute="commit" />
+    <Property Id="RB_RESTART" Secure="yes" />
+    <CustomAction Id="RestartRustBuddy" FileRef="Exe" ExeCommand="--tray" Return="asyncNoWait" />
+    <InstallExecuteSequence>
+      <Custom Action="CloseRustBuddy" Before="InstallValidate" Condition="Installed OR WIX_UPGRADE_DETECTED" />
+      <Custom Action="RemoveStartup" Before="InstallFinalize" Condition='REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE' />
+      <Custom Action="RestartRustBuddy" After="InstallFinalize" Condition="RB_RESTART = 1 AND WIX_UPGRADE_DETECTED AND NOT Installed" />
+    </InstallExecuteSequence>
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="RB.ico" SourceFile="resources/icons/rustbuddy.ico" />
+    <Property Id="ARPPRODUCTICON" Value="RB.ico" />
+    <Property Id="DESKTOPSHORTCUT" Secure="yes">
+      <RegistrySearch Id="ExistingShortcut" Root="HKCU" Key="Software\RustBuddy" Name="Desktop" Type="raw" Bitness="always64" />
+    </Property>
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="Programs" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="RustBuddy">
+          <Component Id="App" Guid="47734C50-F059-4C46-BF1A-C002228E25C9">
+            <File Id="Exe" Source="$(var.AppFile)" Name="RustBuddy.exe" />
+            <RegistryValue Root="HKCU" Key="Software\RustBuddy" Name="InstallLocation" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+            <RemoveFolder Id="RemoveApp" On="uninstall" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="Menu" Guid="65BA41C7-EA50-4C3D-AB68-DB54BB3583AF">
+        <Shortcut Id="Start" Name="RustBuddy" Target="[#Exe]" WorkingDirectory="INSTALLFOLDER" Icon="RB.ico" />
+        <RegistryValue Root="HKCU" Key="Software\RustBuddy" Name="Menu" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+    <StandardDirectory Id="DesktopFolder">
+      <Component Id="Desktop" Guid="4E7B1479-B716-448F-9AAA-1BA4526E3706" Condition='DESKTOPSHORTCUT = 1 OR DESKTOPSHORTCUT = "#1"'>
+        <Shortcut Id="Shortcut" Name="RustBuddy" Target="[#Exe]" WorkingDirectory="INSTALLFOLDER" Icon="RB.ico" />
+        <RegistryValue Root="HKCU" Key="Software\RustBuddy" Name="Desktop" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+    <Feature Id="Main" Title="RustBuddy">
+      <ComponentRef Id="App" />
+      <ComponentRef Id="Menu" />
+      <ComponentRef Id="Desktop" />
+    </Feature>
+  </Package>
+</Wix>
