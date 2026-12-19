@@ -7,6 +7,10 @@ tasks:
   debug:
     desc: Launch settings with debug symbols and assertions
     cmds: [cargo run --locked -- --settings]
+  showcase:
+    desc: Render doc/resource/showcase.gif in English by default
+    cmds:
+      - python scripts/render-showcase.py {{.CLI_ARGS}}
   test:
     desc: Run all tests
     cmds: [cargo test --locked --workspace]

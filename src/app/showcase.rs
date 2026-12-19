@@ -450,3 +450,73 @@ fn raid_preview() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "run with task showcase"]
+fn record() -> Result<()> {
+    let output = PathBuf::from(env::var_os("RUSTBUDDY_SHOWCASE_DIR").expect("output directory"));
+    let mut config = Config::default();
+    if let Ok(code) = env::var("RUSTBUDDY_PREVIEW_LANGUAGE") {
+        config.language = serde_json::from_value(code.into())?;
+    }
+    config.language.activate();
+    let mut app = App::new(config, String::new(), true);
+    let mut renderer = Renderer::new(Font::with_name("Segoe UI"), Pixels(16.0));
+    let theme = ui::theme();
+    let style = renderer::Style {
+        text_color: theme.palette().text,
+    };
+    let id = window::Id::unique();
+    let size = (1024, 768);
+    let mut durations = Vec::new();
+    let mut frame = |message, ms: u32| -> Result<()> {
+        // Drive the real controls, leaving background tasks and native services offline.
+        drop(app.handle(message)?);
+        let mut ui =
+            UserInterface::build(app.view(id), size.into(), Default::default(), &mut renderer);
+        // Widgets resolve their active/disabled appearance on the first redraw.
+        let redraw = window::Event::RedrawRequested(iced::time::Instant::now());
+        let cursor = mouse::Cursor::Unavailable;
+        ui.update(
+            &[iced::Event::Window(redraw)],
+            cursor,
+            &mut renderer,
+            &mut clipboard::Null,
+            &mut Vec::new(),
+        );
+        ui.draw(&mut renderer, &theme, &style, cursor);
+        let rgba = renderer.screenshot(size.into(), 1.0, theme.palette().background);
+        let image = Pixmap::from_vec(rgba, IntSize::from_wh(size.0, size.1).unwrap()).unwrap();
+        image.save_png(output.join(format!("frame-{}.png", durations.len())))?;
+        durations.push(ms);
+        Ok(())
+    };
+
+    frame(Msg::Noop, 1600)?;
+    frame(Msg::Zoom(2), 700)?;
+    frame(Msg::Shape(4), 700)?;
+    frame(Msg::Color("65E8F4".into(), false), 600)?;
+    for size in (34..64).step_by(2) {
+        frame(Msg::Size(size), 60)?;
+    }
+    frame(Msg::Size(64), 800)?;
+    frame(Msg::Outline(2), 600)?;
+    frame(Msg::Zoom(1), 700)?;
+    frame(Msg::Name("Frost".into()), 600)?;
+    frame(Msg::SaveAs, 2000)?;
+
+    frame(Msg::Page(1), 1400)?;
+    for gamma in (143..185).step_by(3) {
+        frame(Msg::Gamma(gamma), 60)?;
+    }
+    frame(Msg::Gamma(185), 1200)?;
+    frame(Msg::Page(2), 1400)?;
+    frame(Msg::Capture(3), 800)?;
+    frame(Msg::Native(Event::Captured(Key { code: 5, mods: 0 })), 1500)?;
+    frame(Msg::Page(3), 2200)?;
+    fs::write(
+        output.join("durations.json"),
+        serde_json::to_vec(&durations)?,
+    )?;
+    Ok(())
+}
