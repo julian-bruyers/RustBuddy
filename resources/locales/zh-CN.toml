@@ -1,0 +1,11 @@
+language = "语言"
+
+crosshair = "准星"
+gamma = "伽马"
+hotkeys = "快捷键"
+general = "常规"
+quit = "退出"
+active = "已启用"
+ok = "确定"
+settings = "设置"
+error = "错误"

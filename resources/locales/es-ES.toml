@@ -1,0 +1,11 @@
+language = "Idioma"
+
+crosshair = "Mira"
+gamma = "Gamma"
+hotkeys = "Atajos"
+general = "General"
+quit = "Salir"
+active = "Activa"
+ok = "Aceptar"
+settings = "Ajustes"
+error = "Error"

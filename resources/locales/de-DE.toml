@@ -1,0 +1,11 @@
+language = "Sprache"
+
+crosshair = "Fadenkreuz"
+gamma = "Gamma"
+hotkeys = "Hotkeys"
+general = "Allgemein"
+quit = "Beenden"
+active = "Aktiv"
+ok = "OK"
+settings = "Einstellungen"
+error = "Fehler"

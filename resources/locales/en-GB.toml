@@ -1,0 +1,11 @@
+language = "Language"
+
+crosshair = "Crosshair"
+gamma = "Gamma"
+hotkeys = "Hotkeys"
+general = "General"
+quit = "Quit"
+active = "Active"
+ok = "OK"
+settings = "Settings"
+error = "Error"

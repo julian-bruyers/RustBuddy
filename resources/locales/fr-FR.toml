@@ -1,0 +1,11 @@
+language = "Langue"
+
+crosshair = "Réticule"
+gamma = "Gamma"
+hotkeys = "Raccourcis"
+general = "Général"
+quit = "Quitter"
+active = "Actif"
+ok = "OK"
+settings = "Paramètres"
+error = "Erreur"
